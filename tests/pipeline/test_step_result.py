@@ -15,9 +15,10 @@ from kedro_pipeline.io.ducklake import (
     DuckLakeTable,
     attached_catalog_alias,
 )
-from kedro_pipeline.io.tracking import build_step_report, report_layout
+from kedro_pipeline.io.tracking import build_step_report
 from kedro_pipeline.steps.result import StepResult, failure_message, mark, shared_runs
-from tradestat.tracking import CapturingTracker
+from armature.tracking import CapturingTracker
+from armature.tracking.sections import SectionsRegistry
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCATION = DuckLakeLocation(
@@ -96,13 +97,22 @@ def test_step_report_uses_the_layout_and_the_run_metrics() -> None:
         "serving", 2, 0, failures={"publication": "boom"},
         metrics={"serving/n_failures": 1.0}, units_label="2 tables (mode full)",
     )
+    seen = {}
+
+    def key_figures(metrics):
+        seen["metrics"] = dict(metrics)
+        return [f"{metrics['serving/n_failures']:.0f} échec(s)"]
+
+    sections = SectionsRegistry({"serving": (key_figures, None), "download": (None, None)})
     report = build_step_report(
-        result, node="publish_serving", params={}, context={"duration_s": 3.0},
+        result, node="publish_serving", params={}, sections=sections, context={"duration_s": 3.0},
     )
     assert report.units.planned_label == "2 tables (mode full)" and report.units.failed == 1
     assert report.context["duration_s"] == 3.0 and report.health == "failed"
     assert report.failures == {"publication": "boom"}
-    assert report_layout("download")[0].__name__ == "key_figures_downloads"
+    # Mise en page de l'étape du résultat, sur les métriques de l'étape et du run
+    assert report.key_figures == ["1 échec(s)"] and report.sections == []
+    assert seen["metrics"] == {"serving/n_failures": 1.0, "run/duration_seconds": 3.0}
 
 
 def test_lazy_handle_reader_is_picklable_and_borrowed_one_lends_its_connection() -> None:

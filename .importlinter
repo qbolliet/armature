@@ -1,0 +1,51 @@
+# Contrats d'import du dépôt, vérifiés par `uv run lint-imports` (CI comprise).
+#
+# Le dépôt est découpé en trois couches qui ne doivent pas se mélanger :
+#   - `tradestat` : méthodologie du commerce international, installable et exécutable
+#     seule, sans aucune orchestration ni outil de suivi ;
+#   - `armature` : socle générique de mise en production de pipelines Kedro, qui ne
+#     connaît aucune méthodologie ni aucun projet (ceux-ci lui passent leurs
+#     déclarations en arguments) ;
+#   - `kedro_pipeline` et `scripts` : le projet, seul autorisé à importer les deux autres.
+#
+# `scripts` n'est pas un paquet : il est vu comme un module externe, comme les
+# bibliothèques tierces (d'où `include_external_packages`). Un module externe interdit
+# qu'aucun code n'importe (par exemple `plotly`, chargé par `importlib`) est ignoré.
+
+[importlinter]
+root_packages =
+    tradestat
+    armature
+    kedro_pipeline
+include_external_packages = True
+
+[importlinter:contract:tradestat-without-orchestration]
+name = tradestat n'importe ni orchestration, ni suivi, ni socle, ni projet
+type = forbidden
+source_modules =
+    tradestat
+forbidden_modules =
+    kedro
+    kedro_mlflow
+    kedro_datasets
+    mlflow
+    argo_kedro
+    plotly
+    kedro_pipeline
+    scripts
+    armature
+
+[importlinter:contract:armature-without-domain]
+name = armature n'importe ni la méthodologie, ni le projet
+type = forbidden
+source_modules =
+    armature
+forbidden_modules =
+    tradestat
+    kedro_pipeline
+    scripts
+# Couplages encore présents, tolérés jusqu'au prompt du découpage qui les supprime :
+# une ligne `importeur -> importé` par couplage, précédée d'un commentaire nommant ce
+# prompt (R-03 à R-05). La liste est vide : `armature` ne contient encore que le suivi
+# d'exécution et le verrou méthodologique, sans aucun couplage.
+ignore_imports =

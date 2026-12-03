@@ -1,3 +1,13 @@
+"""Run-tracking protocol and generic trackers of the pipelines.
+
+The :class:`RunTracker` protocol is structurally identical to the one the
+methodology packages declare for themselves: any tracker of this module can be
+handed to their runners without them depending on this package. Besides the
+null tracker, the module provides the capturing tracker (source of the run
+reports), the recording tracker (tracking from a worker process) and the
+flattening helpers turning reports and configurations into metrics and
+parameters.
+"""
 # Importation des modules
 # Modules de base
 from __future__ import annotations
@@ -591,8 +601,8 @@ def rekey_metrics(metrics: Mapping[str, float], sep: str = "/") -> Dict[str, flo
 
     The report classes emit dotted keys (``baci.gravity.r_squared``); the
     MLflow interface only groups the charts by section when levels are
-    separated by ``/`` (ARCH C-19, PD-13). Rekeying at the call site leaves the
-    ``to_metrics`` methods, and their tests, untouched.
+    separated by ``/``. Rekeying at the call site leaves the ``to_metrics``
+    methods, and their tests, untouched.
 
     Args:
         metrics: Mapping of dotted metric names to values.
@@ -638,7 +648,7 @@ def run_params(
     context: Optional[Mapping[str, Any]] = None,
     *,
     prefix: str = "config",
-    package: str = "tradestat",
+    package: str,
 ) -> Dict[str, str]:
     """Assemble the parameters describing a pipeline run.
 
@@ -654,8 +664,8 @@ def run_params(
         context: Contextual facts of the run, flattened without prefix. ``None``
             logs the configuration and the version alone.
         prefix: Prefix given to the configuration keys.
-        package: Distribution whose version is recorded as
-            ``tradestat_version``. Absent from a non-installed source tree,
+        package: Distribution whose version is recorded, under the key
+            ``<package>_version``. Absent from a non-installed source tree,
             in which case ``"unknown"`` is recorded.
 
     Returns:
@@ -666,7 +676,7 @@ def run_params(
         ...     {"cook_factor": 4.0}, {"n_rows": 7}, package="not-installed")
         >>> params["config.cook_factor"], params["n_rows"]
         ('4.0', '7')
-        >>> params["tradestat_version"]
+        >>> params["not-installed_version"]
         'unknown'
     """
     # Version du paquet : absente d'une arborescence non installée
@@ -679,6 +689,6 @@ def run_params(
     params = flatten_params(config, prefix=prefix)
     # Contexte de l'exécution, complété de la version du paquet
     params.update(
-        flatten_params({**dict(context or {}), "tradestat_version": version})
+        flatten_params({**dict(context or {}), f"{package}_version": version})
     )
     return params

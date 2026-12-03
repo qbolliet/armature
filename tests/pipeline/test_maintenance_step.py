@@ -15,7 +15,7 @@ import pytest
 
 from kedro_pipeline.io import maintenance as ops
 from kedro_pipeline.steps import maintenance as step
-from tradestat.tracking import CapturingTracker
+from armature.tracking import CapturingTracker
 
 ALIAS = "db"
 SCHEMA = "s1"

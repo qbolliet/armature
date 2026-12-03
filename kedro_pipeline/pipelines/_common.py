@@ -41,7 +41,8 @@ import pandas as pd
 from kedro_pipeline.io.freshness import ForceSpec
 from kedro_pipeline.io.ducklake import workflow_run_id
 from kedro_pipeline.steps.result import StepResult
-from tradestat.tracking import RunTracker
+from armature.tracking import RunTracker
+from armature.tracking.sections import SectionsRegistry
 
 # Initialisation du logger
 logger = logging.getLogger(__name__)
@@ -220,19 +221,22 @@ class NodeReporting:
     Args:
         node: Task name: it selects the configured checks and titles the report.
         tracking: The ``tracking`` parameters (``CONTEXT`` injected by the hook).
+        sections: Registry giving the key figures and sections of the report
+            of each step.
         step_tracker: Tracker handed to the steps.
         report_tracker: Tracker of the report (tables included).
         started_at: Start of the node (``time.time()``).
         step: Last stage reached, named by the description of a failure.
 
     Examples:
-        >>> reporting = node_reporting("publish_serving", {})
+        >>> reporting = node_reporting("publish_serving", {}, sections=SectionsRegistry())
         >>> reporting.publish(StepResult("serving", reportable=False))
         True
     """
 
     node: str
     tracking: Mapping[str, Any]
+    sections: SectionsRegistry
     step_tracker: RunTracker
     report_tracker: RunTracker
     started_at: float = field(default_factory=time.time)
@@ -253,7 +257,7 @@ class NodeReporting:
 
         try:
             report = build_node_report(
-                result, node=self.node, tracking=self.tracking,
+                result, node=self.node, tracking=self.tracking, sections=self.sections,
                 context=node_context(self.tracking, self.started_at),
             )
             publish_run_report(self.report_tracker, report, self.tracking)
@@ -265,13 +269,21 @@ class NodeReporting:
 
 
 # Fonction de création du suivi d'un nœud
-def node_reporting(node: str, tracking: Optional[Mapping[str, Any]], *, name: Optional[str] = None) -> NodeReporting:
+def node_reporting(
+    node: str,
+    tracking: Optional[Mapping[str, Any]],
+    *,
+    sections: SectionsRegistry,
+    name: Optional[str] = None,
+) -> NodeReporting:
     """Create the tracking of a node in the MLflow run of its task.
 
     Args:
         node: Task name (report title and checks: ``download_<source>`` for the
             nodes of a download task).
         tracking: The ``tracking`` parameters, ``CONTEXT`` injected by the hook.
+        sections: Registry giving the key figures and sections of the report
+            of each step, declared by the project.
         name: Kedro node name when it differs from ``node``; the failure hook
             finds the stage reached under this name.
 
@@ -283,6 +295,7 @@ def node_reporting(node: str, tracking: Optional[Mapping[str, Any]], *, name: Op
     reporting = NodeReporting(
         node=node,
         tracking=dict(tracking or {}),
+        sections=sections,
         step_tracker=build_tracker(log_tables=False),
         report_tracker=build_tracker(),
     )

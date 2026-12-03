@@ -15,6 +15,7 @@ from kedro_pipeline.io.tracking import (
     close_stale_runs,
 )
 from kedro_pipeline.pipelines._common import finish_step, node_reporting
+from kedro_pipeline.reporting.figures import SECTIONS
 from kedro_pipeline.steps.maintenance import run_maintenance
 
 # Métrique du nombre de runs orphelins clos par la maintenance
@@ -64,7 +65,7 @@ def maintain_ducklake(
         >>> maintain_ducklake(None, {"CATALOGS": []}, {})["metrics"]["units/planned"]
         0.0
     """
-    reporting = node_reporting("maintain_ducklake", tracking)
+    reporting = node_reporting("maintain_ducklake", tracking, sections=SECTIONS)
     result = run_maintenance(
         catalogs,
         params=maintenance,

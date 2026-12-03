@@ -1,7 +1,7 @@
 """Run tracking of the pipeline: run report, trackers of the Kedro nodes, stale runs.
 
-The report itself is built by pure code (``tradestat.tracking.report``); this
-module sends it to a :class:`~tradestat.tracking.RunTracker`: the
+The report itself is built by pure code (``armature.tracking.report``); this
+module sends it to a :class:`~armature.tracking.RunTracker`: the
 description in the *Overview* tab, the tags, the ``checks/*`` metrics and the
 artifacts (``report/summary.md``, ``report/report.html``, ``report/checks.csv``,
 ``failures.csv``, ``tables/*.csv``). It is shared by the transitional scripts
@@ -32,13 +32,14 @@ import logging
 import os
 import re
 import time
-from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence
 # Modules de manipulation des données
 import pandas as pd
 # Modules du package
-from tradestat.tracking import NULL_TRACKER, ActiveRunTracker, RunTracker, log_metrics_series
-from tradestat.tracking.base import MetricSeries
-from tradestat.tracking.report import (
+from armature.tracking import NULL_TRACKER, ActiveRunTracker, RunTracker, log_metrics_series
+from armature.tracking.base import MetricSeries
+from armature.tracking.sections import SectionsRegistry
+from armature.tracking.report import (
     CheckResult,
     RunReport,
     Section,
@@ -174,8 +175,8 @@ def publish_run_report(
             ``HTML``, ``PLOTLY_JS``, ``MAX_DESCRIPTION_CHARS``, ``MAX_TABLE_ROWS``).
 
     Examples:
-        >>> from tradestat.tracking import CapturingTracker
-        >>> from tradestat.tracking.report import RunReport, Units
+        >>> from armature.tracking import CapturingTracker
+        >>> from armature.tracking.report import RunReport, Units
         >>> tracker = CapturingTracker()
         >>> publish_run_report(tracker, RunReport(node="n", units=Units(1, 1, 0)), {"REPORT": {"HTML": False}})
         >>> tracker.tags["health"], sorted(tracker.texts)
@@ -253,7 +254,7 @@ def publish_failure(
         context: Execution context (``workflow_id``, ``links``…).
 
     Examples:
-        >>> from tradestat.tracking import CapturingTracker
+        >>> from armature.tracking import CapturingTracker
         >>> tracker = CapturingTracker()
         >>> publish_failure(tracker, "n", ValueError("boom"), {})
         >>> tracker.tags["health"], tracker.tags[DESCRIPTION_TAG].splitlines()[0]
@@ -300,52 +301,12 @@ def flow_run_metrics(report: Any, family: str) -> Dict[str, float]:
         >>> flow_run_metrics(report, "partners")["partners/export/cells/n_total"]
         3.0
     """
-    from tradestat.tracking import rekey_metrics
+    from armature.tracking import rekey_metrics
 
     metrics: Dict[str, float] = {}
     for flow, sub in report.flows.items():
         metrics.update(rekey_metrics(sub.to_metrics(prefix=f"{family}.{flow}")))
     return metrics
-
-
-# Fonction de choix des chiffres clés et des sections d'une étape
-def report_layout(step: str) -> Tuple[Optional[Callable[..., Any]], Optional[Callable[..., Any]]]:
-    """Return the key-figure and section builders of a step's run report.
-
-    Args:
-        step: :attr:`StepResult.step` (``"download"``, ``"baci"``,
-            ``"partners"``, ``"network"``, ``"synthesis"``, ``"coherence"``,
-            ``"serving"``, ``"maintenance"``).
-
-    Returns:
-        Tuple ``(key_figures, sections)``; ``(None, None)`` for a step
-        without dedicated layout.
-
-    Examples:
-        >>> report_layout("baci")[0].__name__
-        'key_figures_baci'
-        >>> report_layout("unknown")
-        (None, None)
-    """
-    from tradestat.tracking import figures
-
-    layouts = {
-        "download": (figures.key_figures_downloads, figures.sections_downloads),
-        "baci": (figures.key_figures_baci, figures.sections_baci),
-        "partners": (
-            figures.key_figures_partner_vulnerabilities,
-            figures.sections_partner_vulnerabilities,
-        ),
-        "network": (
-            figures.key_figures_network_vulnerabilities,
-            figures.sections_network_vulnerabilities,
-        ),
-        "synthesis": (figures.key_figures_synthesis, figures.sections_synthesis),
-        "coherence": (figures.key_figures_coherence, figures.sections_coherence),
-        "serving": (figures.key_figures_serving, figures.sections_serving),
-        "maintenance": (figures.key_figures_maintenance, figures.sections_maintenance),
-    }
-    return layouts.get(step, (None, None))
 
 
 # Fonction de construction du rapport d'un run à partir du résultat de son étape
@@ -354,6 +315,7 @@ def build_step_report(
     *,
     node: str,
     params: Mapping[str, Any],
+    sections: SectionsRegistry,
     context: Optional[Mapping[str, Any]] = None,
     title: str = "",
 ) -> RunReport:
@@ -368,18 +330,27 @@ def build_step_report(
         result: :class:`~kedro_pipeline.steps.result.StepResult` of the run.
         node: Node name; it selects the configured checks.
         params: The ``tracking`` parameter block (``CHECKS``, ``REPORT``).
+        sections: Registry giving the key figures and sections of each step
+            (``result.step``); a step absent from it gets neither.
         context: Execution context (``workflow_id``, ``env``, ``image``,
             ``duration_s``, ``peak_memory_mb``, ``links``), read by the caller.
         title: Heading; the node name when empty.
 
     Returns:
-        The :class:`~tradestat.tracking.report.RunReport`.
+        The :class:`~armature.tracking.report.RunReport`.
+
+    Examples:
+        >>> from kedro_pipeline.steps.result import StepResult
+        >>> report = build_step_report(
+        ...     StepResult("unknown"), node="n", params={}, sections=SectionsRegistry())
+        >>> report.key_figures, report.sections
+        ([], [])
     """
-    from tradestat.tracking.report import Units, build_report, checks_for_node
+    from armature.tracking.report import Units, build_report, checks_for_node
 
     context = dict(context or {})
     metrics = {**result.metrics, **run_metrics(context)}
-    key_figures, sections = report_layout(result.step)
+    key_figures, step_sections = sections.layout(result.step)
     return build_report(
         node,
         metrics=metrics,
@@ -394,7 +365,7 @@ def build_step_report(
         title=title,
         context=context,
         key_figures=key_figures(metrics) if key_figures is not None else None,
-        sections=sections(metrics, result.artifacts) if sections is not None else None,
+        sections=step_sections(metrics, result.artifacts) if step_sections is not None else None,
         tables=dict(result.report_tables),
         max_failures_listed=int((params.get("REPORT") or {}).get("MAX_FAILURES_LISTED", 20)),
     )
@@ -438,8 +409,8 @@ def build_tracker(*, log_tables: bool = True) -> RunTracker:
             node, written by its artifacts dataset.
 
     Returns:
-        An :class:`~tradestat.tracking.ActiveRunTracker`, or
-        :data:`~tradestat.tracking.NULL_TRACKER`.
+        An :class:`~armature.tracking.ActiveRunTracker`, or
+        :data:`~armature.tracking.NULL_TRACKER`.
 
     Examples:
         >>> build_tracker() is NULL_TRACKER  # no active run
@@ -521,7 +492,7 @@ class UnitTracker:
         step: Step of the unit's metrics; ``None`` keeps the step of each call.
 
     Examples:
-        >>> from tradestat.tracking import CapturingTracker
+        >>> from armature.tracking import CapturingTracker
         >>> inner = CapturingTracker()
         >>> unit = UnitTracker(inner, "HS2017", 2017)
         >>> unit.set_tags({"created": "True"})
@@ -627,7 +598,7 @@ def node_unit_runs(tracker: Optional[RunTracker] = None) -> Any:
         The :class:`~kedro_pipeline.steps.result.UnitRuns` factory.
 
     Examples:
-        >>> from tradestat.tracking import CapturingTracker
+        >>> from armature.tracking import CapturingTracker
         >>> inner = CapturingTracker()
         >>> with node_unit_runs(inner)("HS2022", {"vintage": "HS2022"}) as run:
         ...     run.tracker.log_metrics({"network/import/cells/n_total": 1.0})
@@ -732,6 +703,7 @@ def build_node_report(
     *,
     node: str,
     tracking: Mapping[str, Any],
+    sections: SectionsRegistry,
     context: Optional[Mapping[str, Any]] = None,
 ) -> RunReport:
     """Build the report of a Kedro node (one run per node) from its step result.
@@ -752,14 +724,16 @@ def build_node_report(
         result: :class:`~kedro_pipeline.steps.result.StepResult` of the node.
         node: Node (task) name; it selects the configured checks.
         tracking: The ``tracking`` parameters (``CHECKS``, ``REPORT``).
+        sections: Registry giving the key figures and sections of each step.
         context: Execution context (:func:`node_context`).
 
     Returns:
-        The :class:`~tradestat.tracking.report.RunReport`.
+        The :class:`~armature.tracking.report.RunReport`.
 
     Examples:
         >>> from kedro_pipeline.steps.result import StepResult
-        >>> report = build_node_report(StepResult("synthesis", reportable=False), node="n", tracking={})
+        >>> report = build_node_report(
+        ...     StepResult("synthesis", reportable=False), node="n", tracking={}, sections=SectionsRegistry())
         >>> report.health, report.key_figures
         ('ok', ['rien à recalculer : toutes les unités sont à jour'])
     """
@@ -781,7 +755,7 @@ def build_node_report(
         )
     children = {label: child for label, child in result.children.items() if child is not None}
     if not children:
-        return build_step_report(result, node=node, params=tracking, context=context)
+        return build_step_report(result, node=node, params=tracking, sections=sections, context=context)
 
     # Unités dans le run du nœud : contrôles implicites du nœud, puis contrôles par unité
     parent = build_report(
@@ -791,10 +765,10 @@ def build_node_report(
     configured = checks_for_node(node, tracking)
     checks: List[CheckResult] = list(parent.checks)
     key_figures: List[str] = []
-    sections: List[Section] = []
+    unit_sections: List[Section] = []
     tables: Dict[str, pd.DataFrame] = {}
     for label, child in children.items():
-        child_report = build_step_report(child, node=node, params=tracking, context=context)
+        child_report = build_step_report(child, node=node, params=tracking, sections=sections, context=context)
         # Contrôles configurés seuls : les implicites portent sur les unités du nœud
         unit_results = evaluate_checks(
             {**child.metrics, **run_metrics(context)}, configured,
@@ -805,11 +779,11 @@ def build_node_report(
             for item in unit_results
         )
         key_figures.extend(f"{label} : {figure}" for figure in child_report.key_figures)
-        sections.extend(replace(section, title=f"{label} · {section.title}") for section in child_report.sections)
+        unit_sections.extend(replace(section, title=f"{label} · {section.title}") for section in child_report.sections)
         tables.update({f"{label}_{name}": table for name, table in child_report.tables.items()})
     return replace(
         parent, health=health(checks), checks=checks, key_figures=key_figures,
-        sections=sections, tables={**dict(result.report_tables), **tables},
+        sections=unit_sections, tables={**dict(result.report_tables), **tables},
     )
 
 

@@ -1,3 +1,8 @@
+"""Run tracking of the pipelines: protocol, trackers, MLflow adapter, reports.
+
+The report engine lives in :mod:`armature.tracking.report` and the registry of
+the step-specific report content in :mod:`armature.tracking.sections`.
+"""
 # Importation des éléments d'intérêt du sous-module
 # Protocole et objet nul
 from .base import (
@@ -19,6 +24,8 @@ from .mlflow import (
     MlflowTracker,
     get_tracker,
 )
+# Registre des sections du rapport par étape
+from .sections import SectionsRegistry
 
 # Réexport des éléments d'intérêt du sous-module
 __all__ = [
@@ -38,4 +45,6 @@ __all__ = [
     "ActiveRunTracker",
     "MlflowTracker",
     "get_tracker",
+    # Registre des sections du rapport
+    "SectionsRegistry",
 ]

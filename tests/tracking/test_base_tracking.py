@@ -7,14 +7,10 @@ from dataclasses import dataclass
 import pandas as pd
 import pytest
 
-from tradestat.tracking import (
-    NULL_TRACKER,
-    CapturingTracker,
-    MlflowTracker,
-    NullTracker,
-    flatten_metrics,
-    rekey_metrics,
-)
+# Protocole minimal de la méthodologie, puis traqueurs du socle
+from tradestat.tracking import NULL_TRACKER, NullTracker, flatten_metrics
+from armature.tracking import CapturingTracker, MlflowTracker, rekey_metrics
+from armature.tracking import NullTracker as ArmatureNullTracker
 
 
 @dataclass
@@ -55,7 +51,7 @@ def test_null_tracker_accepts_log_text() -> None:
 
 
 def test_capturing_tracker_remembers_and_forwards() -> None:
-    class Spy(NullTracker):
+    class Spy(ArmatureNullTracker):
         def __init__(self) -> None:
             self.calls = []
 
