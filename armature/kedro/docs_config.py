@@ -3,8 +3,8 @@
 :func:`build_configuration_page` reads the ``parameters_*.yml`` files of a
 configuration folder and renders one Markdown table per root key: dotted key,
 value and the YAML comment written above the key (or, failing that, at the end
-of its line). The page is used by ``kedro trade docs-config`` and is never
-edited by hand: the comments of the YAML files are its only source, so that the
+of its line). The page is used by the ``docs-config`` command of the project
+(see :func:`armature.kedro.cli.make_cli`) and is never edited by hand: the comments of the YAML files are its only source, so that the
 reference cannot drift from the configuration.
 
 The comments are read with ``ruamel.yaml`` (``docs`` extra of the project),
@@ -22,10 +22,10 @@ PARAMETER_FILES_GLOB = "parameters_*.yml"
 
 # Texte d'introduction de la page générée
 _INTRODUCTION = (
-    "Référence des paramètres de `{source}`, **générée** par `kedro trade docs-config` "
+    "Référence des paramètres de `{source}`, **générée** par `{command}` "
     "à partir des fichiers `{pattern}` : la colonne « Commentaire » reprend le commentaire "
     "YAML placé au-dessus de la clé. Les valeurs sont celles de l'environnement `base` ; "
-    "les environnements `demo` et `cloud` en surchargent certaines. Cette page ne doit pas "
+    "les autres environnements en surchargent certaines. Cette page ne doit pas "
     "être éditée à la main : modifier les commentaires dans les fichiers YAML."
 )
 
@@ -391,7 +391,11 @@ def _render_section(section: ParameterSection) -> List[str]:
 
 # Construction de la page
 def build_configuration_page(
-    source_dir: Path, max_value_length: int = 160, source_label: Optional[str] = None
+    source_dir: Path,
+    max_value_length: int = 160,
+    source_label: Optional[str] = None,
+    *,
+    command: str,
 ) -> str:
     """Build the Markdown reference page of the parameters of a configuration folder.
 
@@ -399,6 +403,8 @@ def build_configuration_page(
         source_dir: Folder holding the ``parameters_*.yml`` files (``config/base``).
         max_value_length: Maximum length of a displayed value (longer values are cut).
         source_label: Folder name shown in the introduction (``source_dir`` when omitted).
+        command: Command generating the page, named in the introduction
+            (``kedro <namespace> docs-config``).
 
     Returns:
         The Markdown page: one heading per file, one sub-heading and table per root key.
@@ -411,7 +417,7 @@ def build_configuration_page(
         >>> import tempfile
         >>> folder = Path(tempfile.mkdtemp())
         >>> _ = (folder / "parameters_x.yml").write_text("x:\\n  # Seuil\\n  limit: 3\\n", encoding="utf-8")
-        >>> page = build_configuration_page(folder)
+        >>> page = build_configuration_page(folder, command="kedro example docs-config")
         >>> "| `x.limit` | `3` | Seuil |" in page
         True
     """
@@ -421,7 +427,7 @@ def build_configuration_page(
     label = source_label if source_label is not None else str(source_dir)
     page = [
         "# Configuration", "",
-        _INTRODUCTION.format(source=label, pattern=PARAMETER_FILES_GLOB), "",
+        _INTRODUCTION.format(source=label, command=command, pattern=PARAMETER_FILES_GLOB), "",
     ]
     for path in files:
         page.extend([f"## `{path.name}`", ""])

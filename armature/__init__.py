@@ -15,9 +15,16 @@ its domain:
 - parallelism inside a pod (:mod:`armature.parallel`);
 - run tracking (protocol, trackers, MLflow adapter, run reports and their
   publication) and the methodological lock (code digests deciding when
-  results are recomputed).
+  results are recomputed);
+- the Kedro integration (:mod:`armature.kedro`): project settings, run
+  hooks, datasets, node plumbing, the maintenance pipeline and the
+  ``kedro <namespace> …`` commands;
+- the rendering of the Argo DAG data read by the Helm chart
+  (:mod:`armature.deploy`).
 
 It never imports a methodology package nor a project: the project hands it its
-own declarations (report sections, lock sources, scope filters of a forcing,
-step of a unit run) as arguments.
+own declarations (identity, report sections, lock sources, scope filters of a
+forcing, step of a unit run, catalog expectations, invalidable steps) as
+arguments, and knows no execution frequency: entry points pair free node tags
+with free cron schedules.
 """

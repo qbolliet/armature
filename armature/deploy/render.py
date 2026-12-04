@@ -1,4 +1,4 @@
-"""Rendering of the Argo DAG data of the ``trade-pipeline`` Helm chart.
+"""Rendering of the Argo DAG data of the Helm chart of a project.
 
 The Argo DAG of each entry point is computed by argo-kedro (``get_argo_dag``,
 called in :func:`build_dag` only, the single place depending on its API), then
@@ -10,24 +10,27 @@ enriched from the tags of the nodes and the ``workflow`` block of ``argo.yml``:
 * **dependencies** — tolerant to an upstream failure (``(x.Succeeded ||
   x.Failed)``): every step reads committed data only and decides by its
   freshness registries what to recompute; a dependency is strict
-  (``x.Succeeded``) only where configured (the BACI vintages need a valid
-  scope). The dependencies towards nodes outside the entry point disappear:
+  (``x.Succeeded``) only where configured (a task that needs the result of
+  a preparation, for instance). The dependencies towards nodes outside the entry point disappear:
   the DAG is computed on the filtered pipeline, the tables being read as they are;
-* **retries** — on infrastructure error, by node name pattern (none for the
-  downloads, whose retry would exceed their time budget);
+* **retries** — on infrastructure error, by node name pattern (none for a
+  task whose retry would exceed its time budget);
 * **mutex** — the ``mutex.<name>`` tag serialises the task across concurrent
-  executions (the serving publication shared by both cadences);
+  executions (a publication shared by several entry points);
 * **exit handler** — the node tagged ``onexit`` (DuckLake maintenance) leaves
   the DAGs and runs as the ``onExit`` handler, whatever the outcome.
 
 Helm cannot compute this DAG, and Kedro should not know the deployment: the
 rendering writes one data file per Kedro environment
-(``helm/trade-pipeline/files/dag-<env>.yaml``), which the chart templates turn
+(``helm/<chart>/files/dag-<env>.yaml``), which the chart templates turn
 into a ``WorkflowTemplate`` and its ``CronWorkflow`` resources, adding the
 deployment settings (image, namespace, service account, schedules, deadlines,
 secrets). The output is deterministic (stable task order, no timestamp, no
-commit SHA), so that ``kedro trade render-argo --check`` can compare it with
-the versioned files.
+commit SHA), so that ``kedro <namespace> render-argo --check`` can compare it
+with the versioned files.
+
+The entry points are those the project declares (name, tag of the nodes,
+cron schedule): the rendering knows no particular cadence.
 """
 # Importation des modules
 from __future__ import annotations
@@ -45,8 +48,14 @@ import yaml
 from kedro.pipeline import Pipeline
 
 # Modules du package
-from kedro_pipeline.deploy.config import RenderConfig, chart_environments, load_render_config
-from kedro_pipeline.pipelines._common import ON_EXIT, TAG_SEPARATOR
+from armature.deploy.config import (
+    EntryPointSettings,
+    RenderConfig,
+    chart_environments,
+    chart_name,
+    load_render_config,
+)
+from armature.kedro.nodes import ON_EXIT, TAG_SEPARATOR
 
 # Familles de tags lues par le rendu (forme « <famille>.<valeur> »)
 EXPERIMENT_FAMILY = "experiment"
@@ -59,8 +68,9 @@ KEDRO_TEMPLATE = "kedro"
 LOCKED_TEMPLATE_PREFIX = "locked-"
 # Fichier de données d'un environnement Kedro
 DAG_FILE_TEMPLATE = "dag-{env}.yaml"
-# Dossier de sortie par défaut (relatif à la racine du dépôt) : fichiers du chart
-DEFAULT_OUTPUT_DIR = Path("helm") / "trade-pipeline" / "files"
+# Dossier des charts (relatif à la racine du projet) et sous-dossier des fichiers d'un chart
+CHARTS_DIR = "helm"
+CHART_FILES_DIR = "files"
 # Version du format des fichiers de données, vérifiée par le chart
 DAG_FORMAT_VERSION = 1
 
@@ -76,10 +86,10 @@ class Dependency:
             failure is tolerated.
 
     Examples:
-        >>> Dependency("prepare-baci", strict=True).expression
-        'prepare-baci.Succeeded'
-        >>> Dependency("download-eurostat", strict=False).expression
-        '(download-eurostat.Succeeded || download-eurostat.Failed)'
+        >>> Dependency("prepare-model", strict=True).expression
+        'prepare-model.Succeeded'
+        >>> Dependency("download-prices", strict=False).expression
+        '(download-prices.Succeeded || download-prices.Failed)'
     """
 
     task: str
@@ -110,10 +120,10 @@ class TaskSpec:
         mutex: Name of the mutex serialising the task, if any.
 
     Examples:
-        >>> task = TaskSpec("publish-serving", "publish_serving", "trade-04-serving",
-        ...                 "compute-medium", 4, 16, (Dependency("a", False),), 1, "trade-serving")
+        >>> task = TaskSpec("publish-serving", "publish_serving", "example-04-serving",
+        ...                 "compute-medium", 4, 16, (Dependency("a", False),), 1, "example-serving")
         >>> task.template, task.depends
-        ('locked-trade-serving', '(a.Succeeded || a.Failed)')
+        ('locked-example-serving', '(a.Succeeded || a.Failed)')
     """
 
     name: str
@@ -148,10 +158,9 @@ class EntryPointSpec:
         schedule: Cron expression of its CronWorkflow.
 
     Examples:
-        >>> from kedro_pipeline.deploy.config import EntryPointSettings
-        >>> settings = EntryPointSettings("daily", "cadence.daily", 0, 1, False)
+        >>> settings = EntryPointSettings("nightly", "cadence.nightly", "0 1 * * *")
         >>> EntryPointSpec(settings, (), "0 1 * * *").settings.name
-        'daily'
+        'nightly'
     """
 
     settings: EntryPointSettings
@@ -173,8 +182,8 @@ def argo_name(node_name: str) -> str:
         The Argo task name.
 
     Examples:
-        >>> argo_name("process_baci_hs2017")
-        'process-baci-hs2017'
+        >>> argo_name("fit_model_e2017")
+        'fit-model-e2017'
     """
     from argo_kedro.argo import clean_name
 
@@ -193,8 +202,8 @@ def tag_values(tags: Iterable[str], family: str) -> List[str]:
         The values of that family.
 
     Examples:
-        >>> tag_values({"experiment.trade-02-baci", "cadence.weekly"}, "experiment")
-        ['trade-02-baci']
+        >>> tag_values({"experiment.example-02-model", "cadence.monthly"}, "experiment")
+        ['example-02-model']
     """
     prefix = f"{family}{TAG_SEPARATOR}"
     return sorted(tag[len(prefix):] for tag in tags if tag.startswith(prefix))
@@ -225,10 +234,10 @@ def node_retries(node_name: str, config: RenderConfig) -> int:
         The number of retries.
 
     Examples:
-        >>> from kedro_pipeline.deploy.config import MachineSpec
+        >>> from armature.deploy.config import MachineSpec
         >>> config = RenderConfig(env="cloud", machine_types={"s": MachineSpec(1, 2)},
         ...     default_machine_type="s", node_retries={"download_*": 0})
-        >>> node_retries("download_comtrade", config), node_retries("prepare_baci", config)
+        >>> node_retries("download_prices", config), node_retries("prepare_model", config)
         (0, 1)
     """
     for pattern, retries in config.node_retries.items():
@@ -250,12 +259,12 @@ def is_strict(node_name: str, upstream_name: str, config: RenderConfig) -> bool:
         ``True`` for a strict dependency, ``False`` for a failure-tolerant one.
 
     Examples:
-        >>> from kedro_pipeline.deploy.config import MachineSpec
+        >>> from armature.deploy.config import MachineSpec
         >>> config = RenderConfig(env="cloud", machine_types={"s": MachineSpec(1, 2)},
-        ...     default_machine_type="s", strict_dependencies={"process_baci_*": ("prepare_baci",)})
-        >>> is_strict("process_baci_hs2017", "prepare_baci", config)
+        ...     default_machine_type="s", strict_dependencies={"fit_model_*": ("prepare_model",)})
+        >>> is_strict("fit_model_e2017", "prepare_model", config)
         True
-        >>> is_strict("compute_network_vulnerabilities", "process_baci_hs2017", config)
+        >>> is_strict("compute_indicators", "fit_model_e2017", config)
         False
     """
     return any(
@@ -295,7 +304,7 @@ def build_dag(pipeline: Pipeline, config: RenderConfig) -> List[TaskSpec]:
     ``onexit`` is left out (it becomes the exit handler, see :func:`exit_task`).
 
     Args:
-        pipeline: Pipeline of one entry point (nodes filtered by a cadence tag).
+        pipeline: Pipeline of one entry point (nodes filtered by its tag).
         config: Rendering configuration.
 
     Returns:
@@ -309,7 +318,7 @@ def build_dag(pipeline: Pipeline, config: RenderConfig) -> List[TaskSpec]:
     Examples:
         >>> from argo_kedro.pipeline import Node
         >>> from kedro.pipeline import Pipeline
-        >>> from kedro_pipeline.deploy.config import MachineSpec
+        >>> from armature.deploy.config import MachineSpec
         >>> config = RenderConfig(env="cloud", machine_types={"s": MachineSpec(1, 2)},
         ...     default_machine_type="s")
         >>> pipe = Pipeline([Node(lambda: 1, None, "a", name="make_a", tags=["experiment.x"]),
@@ -374,7 +383,7 @@ def exit_task(pipeline: Pipeline, config: RenderConfig) -> Optional[TaskSpec]:
     Examples:
         >>> from argo_kedro.pipeline import Node
         >>> from kedro.pipeline import Pipeline
-        >>> from kedro_pipeline.deploy.config import MachineSpec
+        >>> from armature.deploy.config import MachineSpec
         >>> config = RenderConfig(env="cloud", machine_types={"s": MachineSpec(1, 2)},
         ...     default_machine_type="s")
         >>> pipe = Pipeline([Node(lambda: 1, None, "m", name="clean", tags=["onexit", "experiment.x"])])
@@ -387,50 +396,12 @@ def exit_task(pipeline: Pipeline, config: RenderConfig) -> Optional[TaskSpec]:
     return _task_of(nodes[0], config, ()) if nodes else None
 
 
-# Expression cron d'un point d'entrée
-def cron_schedule(minute: int, hour: int, weekly_day: Optional[int] = None) -> str:
-    """Return the cron expression of a daily or weekly schedule.
-
-    The weekly day follows the project convention (0 = Monday … 6 = Sunday,
-    as Python's ``weekday()``); cron counts from Sunday (0 = Sunday … 6 =
-    Saturday), hence the shift by one.
-
-    Args:
-        minute: Minute of the start.
-        hour: Hour of the start.
-        weekly_day: Day of the week (0 = Monday), ``None`` for a daily schedule.
-
-    Returns:
-        The cron expression.
-
-    Raises:
-        ValueError: If a value is out of range.
-
-    Examples:
-        >>> cron_schedule(0, 1)
-        '0 1 * * *'
-        >>> cron_schedule(0, 2, weekly_day=5)   # samedi
-        '0 2 * * 6'
-        >>> cron_schedule(30, 3, weekly_day=6)  # dimanche
-        '30 3 * * 0'
-    """
-    # Vérification des bornes
-    if not (0 <= minute < 60 and 0 <= hour < 24):
-        raise ValueError(f"Invalid time {hour}:{minute}")
-    if weekly_day is None:
-        return f"{minute} {hour} * * *"
-    if not 0 <= weekly_day <= 6:
-        raise ValueError(f"Invalid weekly day {weekly_day} (0 = Monday … 6 = Sunday)")
-    return f"{minute} {hour} * * {(weekly_day + 1) % 7}"
-
-
-
 # Points d'entrée d'un pipeline complet
 def entry_point_specs(default: Pipeline, config: RenderConfig) -> List[EntryPointSpec]:
     """Build the DAG of every entry point from the complete pipeline.
 
-    Each entry point runs the nodes of ``default`` carrying its cadence tag
-    (no upstream node is added).
+    Each entry point runs the nodes of ``default`` carrying its tag (no
+    upstream node is added), on the cron schedule it declares.
 
     Args:
         default: Complete pipeline (``__default__``).
@@ -449,8 +420,7 @@ def entry_point_specs(default: Pipeline, config: RenderConfig) -> List[EntryPoin
         tasks = tuple(build_dag(default.only_nodes_with_tags(settings.tag), config))
         if not tasks:
             raise ValueError(f"Entry point '{settings.name}' selects no node (tag '{settings.tag}')")
-        weekly_day = config.weekly_day if settings.weekly else None
-        specs.append(EntryPointSpec(settings, tasks, cron_schedule(settings.minute, settings.hour, weekly_day)))
+        specs.append(EntryPointSpec(settings, tasks, settings.schedule))
     return specs
 
 
@@ -465,10 +435,10 @@ def task_data(task: TaskSpec) -> Dict[str, Any]:
         The task fields; ``depends`` and ``mutex`` only when set.
 
     Examples:
-        >>> task = TaskSpec("publish-serving", "publish_serving", "trade-04-serving",
-        ...                 "compute-medium", 4, 16, (), 1, "trade-serving")
+        >>> task = TaskSpec("publish-serving", "publish_serving", "example-04-serving",
+        ...                 "compute-medium", 4, 16, (), 1, "example-serving")
         >>> task_data(task)["mutex"], "depends" in task_data(task)
-        ('trade-serving', False)
+        ('example-serving', False)
     """
     data: Dict[str, Any] = {
         "name": task.name,
@@ -527,12 +497,68 @@ def render_dag_data(default: Pipeline, config: RenderConfig) -> Dict[str, Any]:
     }
 
 
+# Origine d'un fichier de données (en-tête)
+@dataclass(frozen=True)
+class RenderOrigin:
+    """Origin of a DAG data file, named in its header.
+
+    Attributes:
+        command: Command generating the file (``kedro <namespace> render-argo``).
+        source: Configuration file of the ``workflow`` block, relative to the
+            project root (``<CONF_SOURCE>/<base_env>/argo.yml``).
+        chart: Helm chart reading the file.
+
+    Examples:
+        >>> origin = RenderOrigin.of("example", "conf", "base", "example-pipeline")
+        >>> origin.command, origin.source
+        ('kedro example render-argo', 'conf/base/argo.yml')
+    """
+
+    command: str
+    source: str
+    chart: str
+
+    # Construction depuis l'identité du projet
+    @classmethod
+    def of(cls, namespace: str, conf_source: str, base_env: str, chart: str) -> "RenderOrigin":
+        """Build the origin of the files of a project.
+
+        Args:
+            namespace: Group of the project commands (``kedro <namespace> …``).
+            conf_source: Configuration folder of the project (``CONF_SOURCE``).
+            base_env: Base environment of the configuration.
+            chart: Helm chart reading the files.
+
+        Returns:
+            The origin.
+        """
+        return cls(f"kedro {namespace} render-argo", f"{conf_source}/{base_env}/argo.yml", chart)
+
+
+# Dossier de sortie par défaut des fichiers d'un chart
+def default_output_dir(chart: str) -> Path:
+    """Return the folder of the DAG data files of a chart, relative to the project root.
+
+    Args:
+        chart: Helm chart reading the files.
+
+    Returns:
+        ``helm/<chart>/files``.
+
+    Examples:
+        >>> default_output_dir("example-pipeline").as_posix()
+        'helm/example-pipeline/files'
+    """
+    return Path(CHARTS_DIR) / chart / CHART_FILES_DIR
+
+
 # Texte d'un fichier de données
-def dump_dag_data(data: Mapping[str, Any]) -> str:
+def dump_dag_data(data: Mapping[str, Any], origin: RenderOrigin) -> str:
     """Serialise DAG data as a commented, deterministic YAML text.
 
     Args:
         data: DAG data (:func:`render_dag_data`).
+        origin: Origin of the file, named in its header.
 
     Returns:
         The YAML text, preceded by a header naming its origin; one line per task.
@@ -541,15 +567,16 @@ def dump_dag_data(data: Mapping[str, Any]) -> str:
         ValueError: If the text does not read back as the same data.
 
     Examples:
-        >>> text = dump_dag_data({"kedroEnv": "cloud", "entryPoints": []})
-        >>> text.splitlines()[0].startswith("# Fichier généré")
-        True
+        >>> origin = RenderOrigin.of("example", "conf", "base", "example-pipeline")
+        >>> text = dump_dag_data({"kedroEnv": "prod", "entryPoints": []}, origin)
+        >>> text.splitlines()[0]
+        '# Fichier généré par `kedro example render-argo` (environnement prod) : ne pas modifier à la main.'
     """
     header = (
-        f"# Fichier généré par `kedro trade render-argo` (environnement {data['kedroEnv']}) : "
+        f"# Fichier généré par `{origin.command}` (environnement {data['kedroEnv']}) : "
         "ne pas modifier à la main.\n"
-        "# Source : pipelines Kedro (tags des nœuds) et config/base/argo.yml (bloc `workflow`).\n"
-        "# Lu par les gabarits du chart trade-pipeline (WorkflowTemplate, CronWorkflow).\n"
+        f"# Source : pipelines Kedro (tags des nœuds) et {origin.source} (bloc `workflow`).\n"
+        f"# Lu par les gabarits du chart {origin.chart} (WorkflowTemplate, CronWorkflow).\n"
     )
     # Collections terminales en style compact (une tâche par ligne), sans repli de ligne
     body = yaml.safe_dump(dict(data), sort_keys=False, default_flow_style=None, width=100_000, allow_unicode=True)
@@ -561,45 +588,63 @@ def dump_dag_data(data: Mapping[str, Any]) -> str:
 
 
 # Rendu des fichiers d'un pipeline complet
-def render_chart_files(default: Pipeline, config: RenderConfig) -> Dict[str, str]:
+def render_chart_files(default: Pipeline, config: RenderConfig, origin: RenderOrigin) -> Dict[str, str]:
     """Render the DAG data file of a complete pipeline.
 
     Args:
         default: Complete pipeline (``__default__``).
         config: Rendering configuration.
+        origin: Origin of the file, named in its header.
 
     Returns:
         The file text by file name (``dag-<env>.yaml``).
     """
-    return {DAG_FILE_TEMPLATE.format(env=config.env): dump_dag_data(render_dag_data(default, config))}
+    return {DAG_FILE_TEMPLATE.format(env=config.env): dump_dag_data(render_dag_data(default, config), origin)}
 
 
 # Rendu des fichiers des environnements
-def render_files(environments: Optional[Sequence[str]] = None) -> Dict[str, str]:
+def render_files(
+    environments: Optional[Sequence[str]] = None,
+    *,
+    namespace: str,
+    package: Optional[str] = None,
+) -> Dict[str, str]:
     """Render the DAG data files of the chart, one per Kedro environment.
 
-    The pipelines are those of each environment (the BACI fan-out follows its
-    targets).
+    The pipelines are those of each environment: the pipeline registry of the
+    project (``<package>.pipeline_registry.register_pipelines``) receives the
+    parameters of the environment rendered, so that a fan-out of nodes
+    following the parameters is rendered for that environment.
 
     Args:
         environments: Kedro environments; ``workflow.chart_environments`` of
             ``argo.yml`` when ``None``.
+        namespace: Group of the project commands, named in the header of the
+            files (``kedro <namespace> render-argo``).
+        package: Project package (see :func:`armature.kedro.config.project_package`).
 
     Returns:
         The file texts by file name.
 
     Examples:
-        >>> sorted(render_files())  # doctest: +SKIP
-        ['dag-cloud.yaml', 'dag-demo.yaml']
+        >>> sorted(render_files(namespace="example"))  # doctest: +SKIP
+        ['dag-prod.yaml']
     """
-    from kedro_pipeline.config import load_parameters
-    from kedro_pipeline.pipeline_registry import register_pipelines
+    import importlib
 
+    from armature.kedro.config import load_parameters, project_package, project_settings_module
+
+    name = project_package(package)
+    settings = project_settings_module(name)
+    register_pipelines = importlib.import_module(f"{name}.pipeline_registry").register_pipelines
+    origin = RenderOrigin.of(
+        namespace, str(settings.CONF_SOURCE), str(settings.CONFIG_LOADER_ARGS["base_env"]), chart_name(package=name)
+    )
     files: Dict[str, str] = {}
-    for env in environments or chart_environments():
-        config = load_render_config(env)
-        default = register_pipelines(load_parameters(env))[POD_PIPELINE]
-        files.update(render_chart_files(default, config))
+    for env in environments or chart_environments(package=name):
+        config = load_render_config(env, name)
+        default = register_pipelines(load_parameters(env, name))[POD_PIPELINE]
+        files.update(render_chart_files(default, config, origin))
     return files
 
 

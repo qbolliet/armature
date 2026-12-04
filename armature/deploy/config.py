@@ -2,21 +2,61 @@
 
 The ``argo`` configuration section holds two parts: the one validated by
 argo-kedro (namespace, image, machine types, runner) and the project's
-``workflow`` block, restricted to what shapes the DAG (entry points and their
-cadence tags, default schedule, retries, strict dependencies, environments
-rendered for the Helm chart). Everything that belongs to the deployment
-(image tag, namespace, service account, deadlines, parallelism, environment
-and secrets of the pods) is a value of the ``trade-pipeline`` Helm chart.
+``workflow`` block, restricted to what shapes the DAG (entry points with the
+tag of the nodes they run and their default cron schedule, retries, strict
+dependencies, Helm chart reading the rendered files and environments rendered
+for it). Everything that belongs to the deployment (image tag, namespace,
+service account, deadlines, parallelism, environment and secrets of the pods)
+is a value of the project's Helm chart.
 
-Two values come from the parameters instead, since the pipeline steps read
-them too: the weekly day (``runtime.WEEKLY_DAY``) and the MLflow system
-metrics settings (``tracking.SYSTEM_METRICS``).
+The entry points are free: their names, their tags and their schedules are
+declared by the project, at any frequency (a cron expression each); the
+rendering knows no particular cadence.
+
+One value comes from the parameters instead, since the pipeline steps read it
+too: the MLflow system metrics settings (``tracking.SYSTEM_METRICS``).
 """
 # Importation des modules
 from __future__ import annotations
 # Modules de base
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional, Tuple
+
+# Nombre de champs d'une expression cron (minute, heure, jour du mois, mois, jour de la semaine)
+CRON_FIELDS = 5
+
+
+# Fonction de validation d'une expression cron
+def validate_schedule(schedule: Any) -> str:
+    """Return a cron expression, after checking its shape.
+
+    Only the shape is checked (five fields separated by spaces): the values
+    are read by Argo, which refuses an invalid one when the CronWorkflow is
+    applied.
+
+    Args:
+        schedule: Cron expression of an entry point.
+
+    Returns:
+        The expression, its fields separated by single spaces.
+
+    Raises:
+        ValueError: If the expression does not have five fields.
+
+    Examples:
+        >>> validate_schedule("0 1 * * *")
+        '0 1 * * *'
+        >>> validate_schedule("0 1 * *")
+        Traceback (most recent call last):
+        ...
+        ValueError: Invalid cron schedule '0 1 * *': expected 5 fields (minute hour day month weekday)
+    """
+    fields = str(schedule if schedule is not None else "").split()
+    if len(fields) != CRON_FIELDS:
+        raise ValueError(
+            f"Invalid cron schedule '{schedule}': expected {CRON_FIELDS} fields (minute hour day month weekday)"
+        )
+    return " ".join(fields)
 
 
 # Ressources d'un type de machine
@@ -47,24 +87,20 @@ class EntryPointSettings:
     """Settings of one scheduled entry point (a DAG template and its CronWorkflow).
 
     Attributes:
-        name: Entry point name (``daily``, ``weekly``): DAG template name and suffix of
-            the CronWorkflow name.
-        tag: Cadence tag of the Kedro nodes it runs (``cadence.daily``).
-        minute: Minute of the default scheduled start.
-        hour: Hour of the default scheduled start, in the workflow timezone.
-        weekly: Whether the schedule is weekly (day taken from ``runtime.WEEKLY_DAY``)
-            rather than daily.
+        name: Entry point name, declared by the project: DAG template name and
+            suffix of the CronWorkflow name.
+        tag: Tag of the Kedro nodes it runs, declared by the project.
+        schedule: Cron expression of the default scheduled start, in the
+            workflow timezone.
 
     Examples:
-        >>> EntryPointSettings("daily", "cadence.daily", 0, 1, False).weekly
-        False
+        >>> EntryPointSettings("nightly", "cadence.nightly", "30 1 * * *").schedule
+        '30 1 * * *'
     """
 
     name: str
     tag: str
-    minute: int = 0
-    hour: int = 0
-    weekly: bool = False
+    schedule: str
 
 
 # Configuration complète du rendu
@@ -73,8 +109,8 @@ class RenderConfig:
     """Everything the DAG rendering needs, independent of the Kedro session.
 
     Attributes:
-        env: Kedro environment the DAG is computed for (the BACI fan-out depends on the
-            targets of this environment).
+        env: Kedro environment the DAG is computed for (a fan-out of nodes may
+            follow the parameters of this environment).
         machine_types: Machine types by name.
         default_machine_type: Machine type of a node without one.
         default_retries: Retries on infrastructure error of a task.
@@ -84,7 +120,6 @@ class RenderConfig:
         entry_points: Entry points, in rendering order.
         system_metrics_enabled: Whether MLflow logs the pod's system metrics.
         system_metrics_sampling_seconds: Sampling interval of the system metrics.
-        weekly_day: Day of the weekly cadence (0 = Monday … 6 = Sunday).
 
     Examples:
         >>> config = RenderConfig(env="cloud", machine_types={"small": MachineSpec(1, 2)},
@@ -102,7 +137,6 @@ class RenderConfig:
     entry_points: Tuple[EntryPointSettings, ...] = ()
     system_metrics_enabled: bool = True
     system_metrics_sampling_seconds: int = 30
-    weekly_day: int = 5
 
     # Construction depuis les sections de configuration
     @classmethod
@@ -111,23 +145,25 @@ class RenderConfig:
 
         Args:
             argo: The ``argo`` configuration section (``argo.yml`` merged for ``env``).
-            parameters: The project parameters (``runtime.WEEKLY_DAY``,
-                ``tracking.SYSTEM_METRICS``).
+            parameters: The project parameters (``tracking.SYSTEM_METRICS``).
             env: Kedro environment the DAG is computed for.
 
         Returns:
             The rendering configuration.
 
         Raises:
-            KeyError: If a required key is missing.
-            ValueError: If the default machine type is not defined.
+            KeyError: If a required key is missing (an entry point without
+                ``tag`` or ``schedule`` included).
+            ValueError: If the default machine type is not defined, or a
+                schedule is not a cron expression.
 
         Examples:
             >>> argo = {"machine_types": {"small": {"cpu": 1, "mem": 2, "num_gpu": 0}},
             ...         "default_machine_type": "small",
-            ...         "workflow": {"entry_points": {"daily": {"tag": "cadence.daily", "hour": 1}}}}
-            >>> RenderConfig.from_sections(argo, {"runtime": {"WEEKLY_DAY": 5}}, "cloud").entry_points[0].hour
-            1
+            ...         "workflow": {"entry_points": {
+            ...             "monthly": {"tag": "cadence.monthly", "schedule": "0 3 1 * *"}}}}
+            >>> RenderConfig.from_sections(argo, {}, "cloud").entry_points[0].schedule
+            '0 3 1 * *'
         """
         workflow = dict(argo.get("workflow") or {})
         machine_types = {
@@ -149,9 +185,7 @@ class RenderConfig:
             EntryPointSettings(
                 name=name,
                 tag=str(spec["tag"]),
-                minute=int(spec.get("minute", 0)),
-                hour=int(spec.get("hour", 0)),
-                weekly=bool(spec.get("weekly", False)),
+                schedule=validate_schedule(spec["schedule"]),
             )
             for name, spec in (workflow.get("entry_points") or {}).items()
         )
@@ -170,48 +204,88 @@ class RenderConfig:
             system_metrics_sampling_seconds=int(
                 system_metrics.get("SAMPLING_SECONDS", cls.system_metrics_sampling_seconds)
             ),
-            weekly_day=int((parameters.get("runtime") or {}).get("WEEKLY_DAY", cls.weekly_day)),
         )
 
 
 # Chargement de la configuration du rendu pour un environnement
-def load_render_config(env: str) -> RenderConfig:
+def load_render_config(env: str, package: Optional[str] = None) -> RenderConfig:
     """Load the rendering configuration of a Kedro environment.
 
     Args:
-        env: Kedro environment (``cloud`` for production, ``demo`` for the acceptance runs).
+        env: Kedro environment rendered.
+        package: Project package (see :func:`armature.kedro.config.project_package`).
 
     Returns:
         The rendering configuration.
 
     Examples:
-        >>> load_render_config("cloud").env  # doctest: +SKIP
-        'cloud'
+        >>> load_render_config("prod").env  # doctest: +SKIP
+        'prod'
     """
-    from kedro_pipeline.config import load_config_section, load_parameters
+    from armature.kedro.config import load_config_section, load_parameters
 
-    return RenderConfig.from_sections(load_config_section("argo", env), load_parameters(env), env)
+    return RenderConfig.from_sections(
+        load_config_section("argo", env, package), load_parameters(env, package), env
+    )
+
+
+# Bloc `workflow` de la configuration Argo
+def _workflow(env: Optional[str], package: Optional[str]) -> Mapping[str, Any]:
+    """Return the ``workflow`` block of the Argo configuration of an environment."""
+    from armature.kedro.config import load_config_section
+
+    return load_config_section("argo", env, package).get("workflow") or {}
 
 
 # Environnements rendus pour le chart
-def chart_environments(env: Optional[str] = None) -> Tuple[str, ...]:
+def chart_environments(env: Optional[str] = None, package: Optional[str] = None) -> Tuple[str, ...]:
     """Return the Kedro environments whose DAG is rendered for the Helm chart.
 
     Args:
         env: Kedro environment whose ``argo.yml`` is read (``base`` merged with it).
+        package: Project package (see :func:`armature.kedro.config.project_package`).
 
     Returns:
-        The environments listed in ``workflow.chart_environments`` (``("cloud",)``
-        when absent).
+        The environments listed in ``workflow.chart_environments``.
+
+    Raises:
+        KeyError: If ``workflow.chart_environments`` is missing or empty.
 
     Examples:
         >>> chart_environments()  # doctest: +SKIP
-        ('cloud', 'demo')
+        ('prod',)
     """
-    from kedro_pipeline.config import load_config_section
+    environments = _workflow(env, package).get("chart_environments")
+    if not environments:
+        raise KeyError("argo.yml: workflow.chart_environments lists no environment to render")
+    return tuple(str(name) for name in environments)
 
-    workflow = load_config_section("argo", env).get("workflow") or {}
-    return tuple(str(name) for name in workflow.get("chart_environments") or ("cloud",))
+
+# Chart Helm qui lit les fichiers rendus
+def chart_name(env: Optional[str] = None, package: Optional[str] = None) -> str:
+    """Return the name of the Helm chart reading the rendered DAG data files.
+
+    The files are written in its ``files/`` folder (``helm/<chart>/files``)
+    and their header names it.
+
+    Args:
+        env: Kedro environment whose ``argo.yml`` is read (``base`` merged with it).
+        package: Project package (see :func:`armature.kedro.config.project_package`).
+
+    Returns:
+        The value of ``workflow.chart``.
+
+    Raises:
+        KeyError: If ``workflow.chart`` is missing or empty.
+
+    Examples:
+        >>> chart_name()  # doctest: +SKIP
+        'example-pipeline'
+    """
+    chart = _workflow(env, package).get("chart")
+    if not chart:
+        raise KeyError("argo.yml: workflow.chart names no Helm chart")
+    return str(chart)
 
 
 __all__ = [
@@ -219,5 +293,7 @@ __all__ = [
     "MachineSpec",
     "RenderConfig",
     "chart_environments",
+    "chart_name",
     "load_render_config",
+    "validate_schedule",
 ]

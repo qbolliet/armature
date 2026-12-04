@@ -135,6 +135,12 @@ def file_connector_factory(root: Path) -> Callable[..., Any]:
     return factory
 
 
+@pytest.fixture
+def file_connectors(tmp_path: Path) -> Callable[..., Any]:
+    """Fabrique de connecteurs DuckLake fichiers sous le dossier temporaire du test."""
+    return file_connector_factory(tmp_path)
+
+
 # ──────────────────────────────────────────────────────────────────────
 # Entrepôt fictif et catalogue de service
 # ──────────────────────────────────────────────────────────────────────

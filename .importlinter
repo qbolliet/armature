@@ -46,9 +46,11 @@ forbidden_modules =
     scripts
 # Couplages encore présents, tolérés jusqu'au prompt du découpage qui les supprime :
 # une ligne `importeur -> importé` par couplage, précédée d'un commentaire nommant ce
-# prompt (R-04 ou R-05). La liste est vide : le suivi d'exécution, le verrou
-# méthodologique, l'accès DuckLake, les registres de fraîcheur, le catalogue de service
-# et les étapes génériques sont dans `armature` sans aucun couplage ; ce que le projet
-# doit leur fournir (sections du rapport, sources du verrou, filtres de périmètre du
-# forçage, pas d'une unité suivie) leur est passé en argument.
+# prompt (R-05). La liste est vide : le suivi d'exécution, le verrou méthodologique,
+# l'accès DuckLake, les registres de fraîcheur, le catalogue de service, les étapes
+# génériques, l'intégration Kedro (réglages, hooks, datasets, nœuds, maintenance,
+# commandes) et le rendu Argo sont dans `armature` sans aucun couplage ; ce que le projet
+# doit leur fournir (identité, sections du rapport, sources du verrou, filtres de
+# périmètre du forçage, pas d'une unité suivie, attentes du catalogue, étapes
+# invalidables) leur est passé en argument ou déclaré dans sa configuration.
 ignore_imports =

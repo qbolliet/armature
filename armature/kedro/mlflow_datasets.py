@@ -20,7 +20,7 @@ catalog declares one of its datasets.
 import logging
 import math
 import time
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 # Kedro et kedro-mlflow
 from kedro.io import AbstractDataset, DatasetError
@@ -31,7 +31,6 @@ import pandas as pd
 
 # Modules du package
 from armature.tracking.publish import active_run_id
-from kedro_pipeline.reporting.metrics import vintage_step
 from armature.tracking import ActiveRunTracker
 
 # Initialisation du logger
@@ -39,6 +38,9 @@ logger = logging.getLogger(__name__)
 
 # Nombre maximal de métriques par requête acceptée par le serveur MLflow
 _MAX_METRICS_PER_BATCH = 1000
+
+# Fonction du step MLflow d'une unité suivie, déclarée par le projet (libellé -> step)
+UnitStep = Callable[[str], Optional[int]]
 
 
 # Fonction de lecture d'une valeur de métrique (nombre, ou format historique de kedro-mlflow)
@@ -70,27 +72,32 @@ def metric_points(value: Any) -> List[Tuple[float, int]]:
 
 
 # Fonction du nom et du step MLflow d'une métrique de la sortie d'un nœud
-def metric_target(key: str) -> Tuple[str, Optional[int]]:
+def metric_target(key: str, unit_step: Optional[UnitStep] = None) -> Tuple[str, Optional[int]]:
     """Return the MLflow name and step of a metric key of a node output.
 
-    The metrics of a unit run are named ``<vintage label>/<name>`` in the node
+    The metrics of a unit run are named ``<unit label>/<name>`` in the node
     output (two units never share a key there); in the run, they are the metric
-    ``<name>`` at the vintage-year step.
+    ``<name>`` at the step the project gives to the unit label.
 
     Args:
-        key: Key of the node output (``"HS2017/network/import/cells/n_total"``).
+        key: Key of the node output (``"E2017/model/cells/n_total"``).
+        unit_step: Step of a unit label declared by the project, ``None`` for
+            a label that is no unit; without it, every key is a metric of the
+            node itself.
 
     Returns:
         ``(name, step)``; the step is ``None`` for a metric of the node itself.
 
     Examples:
-        >>> metric_target("HS2017/network/import/cells/n_total")
-        ('network/import/cells/n_total', 2017)
-        >>> metric_target("units/planned")
-        ('units/planned', None)
+        >>> def edition_step(label):
+        ...     return int(label[1:]) if label[:1] == "E" and label[1:].isdigit() else None
+        >>> metric_target("E2017/model/cells/n_total", edition_step)
+        ('model/cells/n_total', 2017)
+        >>> metric_target("units/planned", edition_step), metric_target("E2017/model/r2")
+        (('units/planned', None), ('E2017/model/r2', None))
     """
     label, _, rest = str(key).partition("/")
-    step = vintage_step(label) if rest else None
+    step = unit_step(label) if rest and unit_step is not None else None
     return (rest, step) if step is not None else (str(key), None)
 
 
@@ -102,15 +109,21 @@ class MlflowRunMetricsDataset(MlflowMetricsHistoryDataset):
     Kedro sees them as data); this dataset writes only the names the run does
     not carry yet — in practice the unit counts of the node (``units/*``), or
     every metric when the direct logging failed. A unit metric keyed
-    ``<vintage label>/<name>`` is written as ``<name>`` at the vintage-year
-    step (see :func:`metric_target`). Declare ``prefix: ""`` in the catalog:
-    with a null prefix, kedro-mlflow would prefix every name with the dataset
-    name.
+    ``<unit label>/<name>`` is written as ``<name>`` at the step of its unit,
+    given by the function the project names in ``unit_step`` (see
+    :func:`metric_target`). Declare ``prefix: ""`` in the catalog: with a null
+    prefix, kedro-mlflow would prefix every name with the dataset name.
 
     Args:
         prefix: Prefix of the metric names (joined by ``.``); none when empty.
         run_id: Run written to; the active run when ``None``.
+        unit_step: Import path (``package.module.function``) of the function
+            giving the MLflow step of a unit label (``None`` for a label that
+            is no unit); without it, no key is read as a unit metric.
         metadata: Free metadata, ignored by Kedro.
+
+    Raises:
+        DatasetError: If ``unit_step`` cannot be imported.
 
     Examples:
         >>> MlflowRunMetricsDataset(prefix="").save({"units/planned": 1.0})  # no active run
@@ -120,9 +133,18 @@ class MlflowRunMetricsDataset(MlflowMetricsHistoryDataset):
         self,
         prefix: Optional[str] = "",
         run_id: Optional[str] = None,
+        unit_step: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> None:
         super().__init__(run_id=run_id, prefix=prefix, metadata=metadata)
+        self._unit_step: Optional[UnitStep] = None
+        if unit_step:
+            from kedro.utils import load_obj
+
+            try:
+                self._unit_step = load_obj(str(unit_step))
+            except Exception as exc:
+                raise DatasetError(f"unit_step '{unit_step}' cannot be imported: {exc}") from exc
 
     def _save(self, data: Mapping[str, Any]) -> None:
         """Write the metrics the run does not carry yet; never raises.
@@ -142,7 +164,7 @@ class MlflowRunMetricsDataset(MlflowMetricsHistoryDataset):
             timestamp = int(time.time() * 1000)
             missing = []
             for key, value in (data or {}).items():
-                name, unit_step = metric_target(key)
+                name, unit_step = metric_target(key, self._unit_step)
                 name = f"{self._prefix}.{name}" if self._prefix else name
                 # Métrique déjà journalisée en direct par l'étape : rien à écrire
                 if name in present:
@@ -163,7 +185,7 @@ class MlflowTablesDataset(AbstractDataset[Dict[str, pd.DataFrame], None]):
     """Artifact tables of a node, written as CSV files of the active MLflow run.
 
     The node returns its tables keyed by artifact path without extension
-    (``download/queries``, ``HS2017/output/rows_by_year``); each one is written
+    (``download/queries``, ``E2017/output/rows_by_year``); each one is written
     to ``<artifact_path>/<key>.csv`` — the very paths the transitional scripts
     logged directly. Write-only.
 

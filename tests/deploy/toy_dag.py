@@ -8,6 +8,9 @@ Quatre tâches couvrant chaque règle du rendu :
 * ``publish_toy`` : partagée par les deux cadences, sérialisée par un mutex, dépendance
   stricte envers ``compute_toy`` ;
 * ``cleanup_toy`` : nœud de fin (``onexit``), sérialisé par un second mutex.
+
+Les cadences sont propres au projet jouet : de simples tags de nœuds associés, dans la
+configuration du rendu, à une expression cron libre.
 """
 
 from __future__ import annotations
@@ -15,7 +18,7 @@ from __future__ import annotations
 from argo_kedro.pipeline import FusedPipeline, Node, sum_pipelines
 from kedro.pipeline import Pipeline
 
-from kedro_pipeline.deploy.config import EntryPointSettings, MachineSpec, RenderConfig
+from armature.deploy.config import EntryPointSettings, MachineSpec, RenderConfig
 
 
 def _identity(*args):
@@ -69,12 +72,11 @@ def toy_config(**overrides) -> RenderConfig:
         node_retries={"download_*": 0},
         strict_dependencies={"publish_*": ("compute_toy",)},
         entry_points=(
-            EntryPointSettings("daily", "cadence.daily", 15, 1, False),
-            EntryPointSettings("weekly", "cadence.weekly", 0, 2, True),
+            EntryPointSettings("daily", "cadence.daily", "15 1 * * *"),
+            EntryPointSettings("weekly", "cadence.weekly", "0 2 * * 1"),
         ),
         system_metrics_enabled=False,
         system_metrics_sampling_seconds=10,
-        weekly_day=0,
     )
     values.update(overrides)
     return RenderConfig(**values)

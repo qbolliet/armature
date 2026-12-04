@@ -15,8 +15,7 @@ import pandas as pd
 import pytest
 from kedro.io import DatasetError
 
-from tests.conftest import file_connector_factory
-from kedro_pipeline.io.datasets import (
+from armature.kedro.datasets import (
     DuckLakeTableDataset,
     FreshnessRegistryDataset,
     ServingCatalogDataset,
@@ -28,8 +27,8 @@ from armature.freshness import FreshnessRegistry, RegistryEntry, Unit, utc_now
 from armature.serving import ServingCatalog
 
 LOCATION = {
-    "dbname": "vulnerabilities", "catalog_alias": "vulnerabilities", "schema": "indicators",
-    "bucket": "b", "data_path": "trade/datasets/vulnerabilities/",
+    "dbname": "models", "catalog_alias": "models", "schema": "indicators",
+    "bucket": "b", "data_path": "example/datasets/models/",
 }
 CREDENTIALS = {
     "postgres": {"host": "", "port": "5432", "user": "", "password": ""},
@@ -48,34 +47,34 @@ class _ExplodingFactory:
 
 
 @pytest.fixture
-def lazy_table(tmp_path: Path) -> DuckLakeTable:
+def lazy_table(file_connectors) -> DuckLakeTable:
     pytest.importorskip("dt_ducklake_manager")
     location = DuckLakeLocation(**{**LOCATION, "schema": "s1"})
-    return DuckLakeTable.lazy(location, {}, {}, connector_factory=file_connector_factory(tmp_path))
+    return DuckLakeTable.lazy(location, {}, {}, connector_factory=file_connectors)
 
 
 def _frame() -> pd.DataFrame:
-    return pd.DataFrame({"reporter": ["FR", "DE", "IT"], "product": ["01", "02", "03"],
-                         "HHI": [0.1, 0.2, 0.3]})
+    return pd.DataFrame({"region": ["north", "east", "south"], "item": ["01", "02", "03"],
+                         "R2": [0.1, 0.2, 0.3]})
 
 
 def test_lazy_handle_connects_on_demand(lazy_table: DuckLakeTable) -> None:
     """Sans connexion ouverte, chaque opération ouvre (puis ferme) la sienne."""
     assert lazy_table.conn is None
     assert lazy_table.exists() is False
-    assert lazy_table.upsert(_frame(), ["reporter", "product"]) is True
+    assert lazy_table.upsert(_frame(), ["region", "item"]) is True
     assert lazy_table.conn is None
     assert lazy_table.exists() is True
     result = lazy_table.query(
-        f"SELECT reporter, HHI FROM {lazy_table.qualified_name} WHERE HHI > ? ORDER BY reporter",
+        f"SELECT region, R2 FROM {lazy_table.qualified_name} WHERE R2 > ? ORDER BY region",
         [0.15],
     )
-    assert result["reporter"].tolist() == ["DE", "IT"]
+    assert result["region"].tolist() == ["east", "south"]
 
 
 def test_connect_binds_one_connection_for_the_block(lazy_table: DuckLakeTable) -> None:
     """Dans ``connect()``, toutes les opérations partagent la même connexion."""
-    lazy_table.upsert(_frame(), ["reporter", "product"])
+    lazy_table.upsert(_frame(), ["region", "item"])
     with lazy_table.connect() as conn:
         assert lazy_table.conn is conn
         assert lazy_table.exists()
@@ -84,14 +83,14 @@ def test_connect_binds_one_connection_for_the_block(lazy_table: DuckLakeTable) -
 
 
 def test_add_missing_columns_adds_a_new_metric_without_rows(lazy_table: DuckLakeTable) -> None:
-    lazy_table.upsert(_frame(), ["reporter", "product"])
-    added = lazy_table.add_missing_columns(_frame().assign(CDI2=0.5, HHI=0.0))
-    assert added == ["CDI2"]
-    result = lazy_table.query(f"SELECT * FROM {lazy_table.qualified_name} ORDER BY reporter")
-    assert "CDI2" in result.columns and result["CDI2"].isna().all()
+    lazy_table.upsert(_frame(), ["region", "item"])
+    added = lazy_table.add_missing_columns(_frame().assign(MAE=0.5, R2=0.0))
+    assert added == ["MAE"]
+    result = lazy_table.query(f"SELECT * FROM {lazy_table.qualified_name} ORDER BY region")
+    assert "MAE" in result.columns and result["MAE"].isna().all()
     # Valeurs existantes intactes, deuxième appel sans effet
-    assert result["HHI"].tolist() == [0.2, 0.1, 0.3]
-    assert lazy_table.add_missing_columns(_frame().assign(CDI2=0.5)) == []
+    assert result["R2"].tolist() == [0.2, 0.1, 0.3]
+    assert lazy_table.add_missing_columns(_frame().assign(MAE=0.5)) == []
 
 
 def test_add_missing_columns_on_a_missing_table_is_a_no_op(lazy_table: DuckLakeTable) -> None:
@@ -131,13 +130,13 @@ def test_table_dataset_loads_a_lazy_handle_without_connecting(monkeypatch) -> No
     handle = dataset.load()
     assert isinstance(handle, DuckLakeTable) and handle.conn is None
     assert handle.location == DuckLakeLocation(**LOCATION)
-    assert handle.qualified_name == '"vulnerabilities"."indicators"."fact_table"'
+    assert handle.qualified_name == '"models"."indicators"."fact_table"'
 
 
 def test_table_dataset_saves_its_own_handle_only() -> None:
     dataset = DuckLakeTableDataset(location=LOCATION, credentials=CREDENTIALS)
     dataset.save(dataset.load())
-    other = DuckLakeTableDataset(location={**LOCATION, "schema": "network_indicators"}).load()
+    other = DuckLakeTableDataset(location={**LOCATION, "schema": "test_indicators"}).load()
     with pytest.raises(DatasetError, match="returned for the dataset"):
         dataset.save(other)
 
@@ -163,22 +162,22 @@ def test_table_dataset_rejects_an_invalid_location() -> None:
 
 
 def test_registry_dataset_round_trip(tmp_path: Path) -> None:
-    template = (tmp_path / "state" / "{classification}" / "{reporter}.json").as_posix()
-    dataset = FreshnessRegistryDataset(path_template=template, step="partners")
+    template = (tmp_path / "state" / "{edition}" / "{region}.json").as_posix()
+    dataset = FreshnessRegistryDataset(path_template=template, step="fit")
     registry = dataset.load()
     assert isinstance(registry, FreshnessRegistry)
-    unit = Unit.of(classification="HS2017", reporter="FR", product="01")
-    assert registry.shard_of(unit) == "HS2017/FR"
-    registry.upsert(RegistryEntry(unit, utc_now(), fingerprints={"HHI": "abc"}))
+    unit = Unit.of(edition="E2017", region="north", item="01")
+    assert registry.shard_of(unit) == "E2017/north"
+    registry.upsert(RegistryEntry(unit, utc_now(), fingerprints={"R2": "abc"}))
     dataset.save(registry)
-    assert (tmp_path / "state" / "HS2017" / "FR.json").exists()
+    assert (tmp_path / "state" / "E2017" / "north.json").exists()
     # Rechargement : nouvelle instance, entrée relue depuis le fragment
-    assert dataset.load().get(unit).fingerprints == {"HHI": "abc"}
+    assert dataset.load().get(unit).fingerprints == {"R2": "abc"}
 
 
 def test_registry_dataset_refuses_another_registry(tmp_path: Path) -> None:
-    dataset = FreshnessRegistryDataset(path_template="a/{vintage}.json", step="baci")
-    other = FreshnessRegistryDataset(path_template="b/{vintage}.json", step="baci").load()
+    dataset = FreshnessRegistryDataset(path_template="a/{edition}.json", step="prepare")
+    other = FreshnessRegistryDataset(path_template="b/{edition}.json", step="prepare").load()
     with pytest.raises(DatasetError, match="returned for the dataset"):
         dataset.save(other)
     with pytest.raises(DatasetError, match="expects a FreshnessRegistry"):
@@ -192,7 +191,7 @@ def test_s3_storage_options_and_template_fields() -> None:
         "endpoint_url": "https://s3.example",
     }
     assert s3_storage_options(None) is None
-    assert template_fields("trade/state/synthesis/{TIME_PERIOD}.json") == ["TIME_PERIOD"]
+    assert template_fields("example/state/scores/{TIME_PERIOD}.json") == ["TIME_PERIOD"]
     assert template_fields("single.json") == []
 
 
@@ -200,17 +199,17 @@ def test_s3_storage_options_and_template_fields() -> None:
 
 
 SERVING = {"dbname": "serving", "catalog_alias": "serving", "schema": "dashboard",
-           "bucket": "b", "data_path": "trade/datasets/serving/"}
+           "bucket": "b", "data_path": "example/datasets/serving/"}
 
 
 def test_serving_dataset_loads_a_handle_with_its_sources() -> None:
     dataset = ServingCatalogDataset(
-        location=SERVING, sources={"vulnerabilities": LOCATION}, credentials=CREDENTIALS
+        location=SERVING, sources={"models": LOCATION}, credentials=CREDENTIALS
     )
     catalog = dataset.load()
     assert isinstance(catalog, ServingCatalog)
     assert catalog.location.schema == "dashboard"
-    assert catalog.sources == {"vulnerabilities": DuckLakeLocation(**LOCATION)}
+    assert catalog.sources == {"models": DuckLakeLocation(**LOCATION)}
     with pytest.raises(MissingCredentialsError, match=r"^PGHOST is not set"):
         with catalog.connect():
             pass

@@ -1,20 +1,24 @@
-"""Project hooks of the trade vulnerability pipeline.
+"""Run hooks of a Kedro project: run tags, run context, parallelism, failures.
 
-The MLflow run of a task is opened by :class:`~kedro_pipeline.mlflow_hook.GuardedMlflowHook`
+The MLflow run of a task is opened by :class:`~armature.kedro.mlflow_hook.GuardedMlflowHook`
 (kedro-mlflow behind a guard), registered just after these hooks in the
-settings: pluggy calls the hooks registered last first, so the run is open
-when these hooks tag it. The hook of argo-kedro registers itself through its
-entry point and exposes ``config/base/argo.yml`` as ``context.argo``.
+settings (see :func:`armature.kedro.settings.project_settings`): pluggy calls
+the hooks registered last first, so the run is open when these hooks tag it.
+The hook of argo-kedro registers itself through its entry point and exposes
+the Argo configuration of the project (``argo.yml``) as ``context.argo``.
 """
 # Importation des modules
 # Modules de base
 import logging
 import os
 import time
-from typing import Any, Dict, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 # Kedro
 from kedro.framework.hooks import hook_impl
+
+# Modules du package
+from armature.freshness import ScopeFilter
 
 # Initialisation du logger
 logger = logging.getLogger(__name__)
@@ -32,9 +36,9 @@ IMAGE_TAG_VARIABLE = "IMAGE_TAG"
 LOCAL_RUN_SUFFIX = "local"
 
 
-# Hooks propres au projet
-class TradeRunHooks:
-    """Project-level Kedro hooks (run tags, run context, parallelism, failures).
+# Hooks d'exécution d'un projet
+class RunHooks:
+    """Kedro hooks of a project run (run tags, run context, parallelism, failures).
 
     * ``after_context_created``: remembers the environment;
     * ``before_pipeline_run`` (after the run is opened): tags the MLflow run of
@@ -50,14 +54,20 @@ class TradeRunHooks:
       its report, gives the run the reduced failure description
       (``❌ <task> — échec``, ``health=failed``).
 
+    Args:
+        scope_filters: Scope filters of a one-off forcing declared by the
+            project, described in the ``forced`` tag (none: the forcing
+            covers every unit).
+
     Examples:
-        >>> from kedro_pipeline.settings import HOOKS
-        >>> any(isinstance(hook, TradeRunHooks) for hook in HOOKS)
-        True
+        >>> hooks = RunHooks()
+        >>> hooks.scope_filters
+        ()
     """
 
-    # Initialisation : état de la session (une tâche par session)
-    def __init__(self) -> None:
+    # Initialisation : déclarations du projet et état de la session (une tâche par session)
+    def __init__(self, scope_filters: Sequence[ScopeFilter] = ()) -> None:
+        self.scope_filters: Tuple[ScopeFilter, ...] = tuple(scope_filters)
         self._env: Optional[str] = None
         self._task: Optional[str] = None
         self._context: Dict[str, Any] = {}
@@ -69,14 +79,14 @@ class TradeRunHooks:
         """Remember the environment of the session.
 
         The runner settings of the fused tasks (``context.argo``) are given by
-        the hook of argo-kedro, from ``config/base/argo.yml``.
+        the hook of argo-kedro, from the Argo configuration of the project.
 
         Args:
             context: The Kedro context just created.
 
         Examples:
             >>> from types import SimpleNamespace
-            >>> hooks = TradeRunHooks()
+            >>> hooks = RunHooks()
             >>> hooks.after_context_created(SimpleNamespace(env="test"))
             >>> hooks._env
             'test'
@@ -103,7 +113,7 @@ class TradeRunHooks:
         runtime = _load_parameter(catalog, RUNTIME_INPUT)
         env = self._env or run_params.get("env")
         self._context = run_context(env, self._tracking, os.environ, started_at=time.time())
-        tags = run_tags(self._task, env, runtime, os.environ)
+        tags = run_tags(self._task, env, runtime, os.environ, scope_filters=self.scope_filters)
         build_tracker().set_tags(tags)
         tag_active_experiment()
 
@@ -152,7 +162,7 @@ class TradeRunHooks:
             catalog: The data catalog of the run.
         """
         from armature.tracking.publish import build_tracker, publish_failure
-        from kedro_pipeline.pipelines._common import progress_of, reporting_values
+        from armature.kedro.nodes import progress_of, reporting_values
 
         result = getattr(error, "step_result", None)
         if result is not None:
@@ -206,8 +216,8 @@ def task_name(run_params: Mapping[str, Any]) -> str:
         The single node name, else the pipeline name(s) joined by ``+``.
 
     Examples:
-        >>> task_name({"node_names": ["download_eurostat"]})
-        'download_eurostat'
+        >>> task_name({"node_names": ["fit_model"]})
+        'fit_model'
         >>> task_name({"node_names": [], "pipeline_names": ["daily"]})
         'daily'
         >>> task_name({})
@@ -265,6 +275,8 @@ def run_tags(
     env: Optional[str],
     runtime: Mapping[str, Any],
     environ: Mapping[str, str],
+    *,
+    scope_filters: Sequence[ScopeFilter] = (),
 ) -> Dict[str, str]:
     """Return the tags of the MLflow run of a task, its name included.
 
@@ -277,6 +289,8 @@ def run_tags(
         env: Kedro environment.
         runtime: The ``runtime`` parameters (one-off forcing).
         environ: Environment of the pod.
+        scope_filters: Scope filters of a one-off forcing declared by the
+            project, described in the ``forced`` tag.
 
     Returns:
         Tag name -> value (``mlflow.runName`` included).
@@ -286,13 +300,12 @@ def run_tags(
         >>> tags["mlflow.runName"], tags["git_sha"], tags["forced"]
         ('publish_serving-wf-1', '6f24c6c', 'none')
     """
-    from kedro_pipeline.freshness_scope import FORCE_SCOPE_FILTERS
     from armature.freshness import ForceSpec
 
     workflow_id = environ.get(WORKFLOW_ID_VARIABLE) or None
     try:
         forced = ForceSpec.from_runtime(
-            runtime, environ={}, scope_filters=FORCE_SCOPE_FILTERS
+            runtime, environ={}, scope_filters=scope_filters
         ).describe() or "none"
     except Exception:
         forced = "none"

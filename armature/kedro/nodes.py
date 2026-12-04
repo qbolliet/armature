@@ -1,8 +1,7 @@
 """Shared plumbing of the pipeline nodes: reporting outputs, failure order, run settings.
 
-Every node is a thin wrapper around one step function of
-:mod:`kedro_pipeline.steps` (the same functions the transitional scripts
-call). The wrappers share the conventions gathered here:
+Every node is a thin wrapper around one step function of the project. The
+wrappers share the conventions gathered here:
 
 * **reporting outputs** — each node outputs its metrics to
   ``mlflow.metrics.<node>`` and its artifact tables to
@@ -19,12 +18,18 @@ call). The wrappers share the conventions gathered here:
   does not guarantee, and not at all when the function raises: the registries
   are therefore saved inside the node (they are inputs only — Kedro refuses a
   dataset that is both an input and an output of one node), and the
-  reporting outputs of a failed node are saved by the project hook
-  ``TradeRunHooks.on_node_error`` from the result attached to the exception;
+  reporting outputs of a failed node are saved by the run hook
+  (:meth:`armature.kedro.hooks.RunHooks.on_node_error`) from the result
+  attached to the exception;
 * **run settings** — the number of worker processes comes from the
-  ``runtime`` parameters, resolved by the project hook (a step block's own
+  ``runtime`` parameters, resolved by the run hook (a step block's own
   ``N_JOBS`` taking precedence); the one-off forcing is read from the
-  ``runtime`` parameters only, never from the environment.
+  ``runtime`` parameters only, never from the environment, restricted by the
+  scope filters the project declares.
+
+The tags of the nodes (experiment, entry point of the schedule, mutex,
+machine type) are the project's own declarations: the module only fixes the
+form of a tag and the tag of the end-of-workflow node.
 """
 # Importation des modules
 from __future__ import annotations
@@ -32,14 +37,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 import logging
 import time
-from typing import Any, Dict, Iterable, Mapping, Optional
+from typing import Any, Dict, Iterable, Mapping, Optional, Sequence
 
 # Modules de manipulation de données
 import pandas as pd
 
 # Modules du package
-from kedro_pipeline.freshness_scope import FORCE_SCOPE_FILTERS
-from armature.freshness import ForceSpec
+from armature.freshness import ForceSpec, ScopeFilter
 from armature.ducklake import workflow_run_id
 from armature.steps.result import StepResult
 from armature.tracking import RunTracker
@@ -57,27 +61,13 @@ ARTIFACTS_KEY = "artifacts"
 # Extension des artefacts tabulaires (ajoutée par le dataset partitionné)
 _CSV_SUFFIX = ".csv"
 
-# Tags des expériences de suivi, des cadences, des sections critiques et du nœud de fin.
-# Forme « <famille>.<valeur> » : Kedro n'admet dans un tag que lettres, chiffres, « - »,
-# « _ » et « . » (le séparateur « : » est refusé à la création du nœud)
+# Forme des tags des nœuds, « <famille>.<valeur> » : Kedro n'admet dans un tag que
+# lettres, chiffres, « - », « _ » et « . » (le séparateur « : » est refusé à la création
+# du nœud). Les familles et les valeurs (expériences, points d'entrée, mutex) sont
+# déclarées par le projet
 TAG_SEPARATOR = "."
-EXPERIMENT_DOWNLOADS = "experiment.trade-01-downloads"
-EXPERIMENT_BACI = "experiment.trade-02-baci"
-EXPERIMENT_VULNERABILITIES = "experiment.trade-03-vulnerabilities"
-EXPERIMENT_SERVING = "experiment.trade-04-serving"
-EXPERIMENT_MAINTENANCE = "experiment.trade-00-maintenance"
-CADENCE_DAILY = "cadence.daily"
-CADENCE_WEEKLY = "cadence.weekly"
-MUTEX_SERVING = "mutex.trade-serving"
-MUTEX_MAINTENANCE = "mutex.trade-maintenance"
+# Tag du nœud de fin de workflow, exécuté quel que soit le résultat des autres tâches
 ON_EXIT = "onexit"
-
-# Types de machine des tâches (définis dans la configuration d'ordonnancement)
-IO_SMALL = "io-small"
-DOWNLOAD = "download"
-COMPUTE_MEDIUM = "compute-medium"
-BACI_LARGE = "baci-large"
-SYNTHESIS_CPU = "synthesis-cpu"
 
 
 # Fonction des noms des datasets de suivi d'un nœud
@@ -114,9 +104,9 @@ def metrics_of(result: StepResult) -> Dict[str, float]:
         Metric name -> float value.
 
     Examples:
-        >>> child = StepResult("baci", 1, 1, metrics={"gravity/r2": 0.5})
-        >>> metrics_of(StepResult("baci", 1, 1, children={"HS2017": child}))
-        {'units/planned': 1.0, 'units/succeeded': 1.0, 'units/failed': 0.0, 'HS2017/gravity/r2': 0.5}
+        >>> child = StepResult("fit", 1, 1, metrics={"model/r2": 0.5})
+        >>> metrics_of(StepResult("fit", 1, 1, children={"E2017": child}))
+        {'units/planned': 1.0, 'units/succeeded': 1.0, 'units/failed': 0.0, 'E2017/model/r2': 0.5}
     """
     metrics: Dict[str, float] = {
         "units/planned": float(result.n_units_planned),
@@ -395,18 +385,24 @@ def finish_step(
 
 
 # Fonction du forçage ponctuel d'une exécution
-def force_spec(runtime: Mapping[str, Any]) -> ForceSpec:
+def force_spec(runtime: Mapping[str, Any], *, scope_filters: Sequence[ScopeFilter] = ()) -> ForceSpec:
     """Read the one-off forcing from the ``runtime`` parameters only.
 
     Args:
         runtime: ``runtime`` parameters (``FORCE_STEPS``, ``FORCE_METRICS``,
             ``FORCE_METHODS``, ``FORCE_SCOPE``).
+        scope_filters: Scope filters of a forcing declared by the project,
+            read under ``FORCE_SCOPE`` (none: the forcing covers every unit).
 
     Returns:
         The forcing (the environment is never read: a pod receives its
         forcing as parameters).
+
+    Examples:
+        >>> force_spec({"FORCE_STEPS": "a"}).steps
+        frozenset({'a'})
     """
-    return ForceSpec.from_runtime(runtime, environ={}, scope_filters=FORCE_SCOPE_FILTERS)
+    return ForceSpec.from_runtime(runtime, environ={}, scope_filters=scope_filters)
 
 
 # Fonction du nombre de processus d'une étape

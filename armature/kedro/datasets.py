@@ -1,9 +1,9 @@
-"""Kedro datasets of the trade pipeline: lazy handles, never materialised tables.
+"""Kedro datasets of a production pipeline: lazy handles, never materialised tables.
 
 The catalog never loads a whole DuckLake table in memory: the steps upsert
-incremental batches (one context, one vintage), which a "one ``save`` = one
-complete DataFrame" dataset cannot express, and the Comtrade / BACI volumes
-forbid a full read. A dataset therefore hands out a **handle**:
+incremental batches (one context, one edition), which a "one ``save`` = one
+complete DataFrame" dataset cannot express, and large source volumes forbid a
+full read. A dataset therefore hands out a **handle**:
 
 * :class:`DuckLakeTableDataset` — a lazy
   :class:`~armature.ducklake.DuckLakeTable` (location and credentials,
@@ -26,7 +26,6 @@ secret (documentation build, configuration checks).
 # Importation des modules
 # Modules de base
 import string
-from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional
 
 # Kedro
@@ -95,10 +94,10 @@ class DuckLakeTableDataset(AbstractDataset[DuckLakeTable, DuckLakeTable]):
 
     Examples:
         >>> dataset = DuckLakeTableDataset(location={
-        ...     "dbname": "comtrade", "catalog_alias": "comtrade", "schema": "C_A_HS",
-        ...     "bucket": "b", "data_path": "trade/datasets/comtrade"})
+        ...     "dbname": "sources", "catalog_alias": "sources", "schema": "S_ANNUAL",
+        ...     "bucket": "b", "data_path": "project/datasets/sources"})
         >>> dataset.load().qualified_name
-        '"comtrade"."C_A_HS"."fact_table"'
+        '"sources"."S_ANNUAL"."fact_table"'
     """
 
     def __init__(
@@ -208,8 +207,8 @@ def template_fields(path_template: str) -> List[str]:
     """Return the field names of a fragment path template, in order.
 
     Examples:
-        >>> template_fields("trade/state/{classification}/{reporter}.json")
-        ['classification', 'reporter']
+        >>> template_fields("project/state/{edition}/{entity}.json")
+        ['edition', 'entity']
     """
     return [name for _, name, _, _ in string.Formatter().parse(path_template) if name]
 
@@ -239,8 +238,8 @@ class FreshnessRegistryDataset(AbstractDataset[FreshnessRegistry, FreshnessRegis
     Args:
         path_template: Fragment path template, relative to ``bucket`` (or a
             local path without bucket), e.g.
-            ``"trade/state/vulnerabilities/network/{vintage}.json"``.
-        step: Step name recorded in each fragment (``"baci"``, ``"partners"``…).
+            ``"project/state/indicators/{edition}.json"``.
+        step: Step name recorded in each fragment (``"indicators"``…).
         bucket: S3 bucket; ``None`` for local storage.
         credentials: ``s3`` entry of ``credentials.yml``; empty values rely on
             the environment of the S3 client.
@@ -334,7 +333,7 @@ class ServingCatalogDataset(AbstractDataset[ServingCatalog, ServingCatalog]):
 
     Examples:
         >>> loc = {"dbname": "serving", "catalog_alias": "serving", "schema": "dashboard",
-        ...        "bucket": "b", "data_path": "trade/datasets/serving/"}
+        ...        "bucket": "b", "data_path": "project/datasets/serving/"}
         >>> ServingCatalogDataset(location=loc, sources={}).load().schema
         'serving."dashboard"'
     """
@@ -533,12 +532,12 @@ class ClientFactoryDataset(AbstractDataset[ClientFactory, None]):
     """Read-only dataset handing out the factory of one API client.
 
     Args:
-        factory: Provider alias (``"eurostat"``, ``"comtrade"``, ``"unsd"``,
-            ``"oecd"``) or dotted path of the client class (a network-free class
-            in the ``test`` environment).
+        factory: Provider alias known to :class:`statflows.ClientFactory`
+            (``"oecd"``…) or dotted path of the client class (a network-free
+            class in an isolated test environment).
         options: Public keyword arguments of the client.
-        credentials: Secret keyword arguments (``comtrade_api`` entry:
-            ``subscription_key``); empty values are dropped, the client then
+        credentials: Secret keyword arguments (an API key entry of
+            ``credentials.yml``); empty values are dropped, the client then
             applying its own default.
         metadata: Free metadata, ignored by Kedro.
 
@@ -585,72 +584,3 @@ class ClientFactoryDataset(AbstractDataset[ClientFactory, None]):
     def _describe(self) -> Dict[str, Any]:
         """Describe the dataset (class path and public option names, never secrets)."""
         return {"factory": self._path, "options": self._public}
-
-
-# Poignée du cache des tables de correspondance SH
-@dataclass(frozen=True)
-class ConcordanceCache:
-    """Location of the shared cache of HS correspondence tables (Parquet).
-
-    Written by the BACI preparation (and completed by the partner metrics when
-    a historical vintage needs a missing pair); exchanged between nodes to
-    order them, the steps reading the very same location in their parameters.
-
-    Attributes:
-        path: Root directory of the cache (``baci.CLASSIFICATIONS.CONCORDANCE_PATH``).
-        bucket: S3 bucket, ``None`` for a local cache (``baci.BUCKET``).
-    """
-
-    path: str
-    bucket: Optional[str] = None
-
-
-# Dataset du cache des tables de correspondance
-class ConcordanceCacheDataset(AbstractDataset[ConcordanceCache, ConcordanceCache]):
-    """Dataset whose data is the location of the correspondence-table cache.
-
-    ``load`` never reads the cache (it may not exist yet: the partner metrics
-    of the daily run do not wait for BACI); ``save`` only checks the identity
-    of the location returned by the node.
-
-    Args:
-        cache_path: Root directory of the cache, relative to ``bucket`` (not
-            named ``path``: Kedro would turn a relative ``path`` argument into a
-            local absolute path).
-        bucket: S3 bucket, ``None`` for a local cache.
-        metadata: Free metadata, ignored by Kedro.
-
-    Examples:
-        >>> ConcordanceCacheDataset(cache_path="trade/unsd", bucket="b").load()
-        ConcordanceCache(path='trade/unsd', bucket='b')
-    """
-
-    def __init__(
-        self,
-        *,
-        cache_path: str,
-        bucket: Optional[str] = None,
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> None:
-        self._cache = ConcordanceCache(str(cache_path), bucket)
-        self.metadata = metadata
-
-    def load(self) -> ConcordanceCache:
-        """Return the cache location (nothing read)."""
-        return self._cache
-
-    def save(self, data: ConcordanceCache) -> None:
-        """Accept back the cache location the node prepared.
-
-        Args:
-            data: Location returned by the node.
-
-        Raises:
-            DatasetError: If ``data`` designates another cache.
-        """
-        if data != self._cache:
-            raise DatasetError(f"Concordance cache {data} returned for the dataset of {self._cache}")
-
-    def _describe(self) -> Dict[str, Any]:
-        """Describe the dataset."""
-        return {"path": self._cache.path, "bucket": self._cache.bucket}
