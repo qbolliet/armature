@@ -9,7 +9,7 @@ keeps the catalogs fast and their storage bounded, without human intervention:
   (every day when the deleted share exceeds a threshold, otherwise on the weekly
   day);
 * per catalog: expiry of the old snapshots — never past the oldest cursor of
-  a downstream step on the catalog (:mod:`kedro_pipeline.io.cursors`), within
+  a downstream step on the catalog (:mod:`armature.ducklake.cursors`), within
   ``MAX_SNAPSHOT_RETENTION_DAYS`` —, then deletion of the files no snapshot
   references any more (and of the orphan files);
 * on the weekly day: ``VACUUM (ANALYZE)`` of the PostgreSQL database of each
@@ -36,11 +36,11 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 import pandas as pd
 
 # Modules du package
-from kedro_pipeline.io import maintenance as ops
-from kedro_pipeline.io.cursors import oldest_cursors
-from kedro_pipeline.io.ducklake import DuckLakeLocation
-from kedro_pipeline.io.freshness import FreshnessRegistry, utc_now
-from kedro_pipeline.steps.result import StepResult, capturing, failure_message
+from armature.ducklake import DuckLakeLocation
+from armature.ducklake import maintenance as ops
+from armature.ducklake.cursors import oldest_cursors
+from armature.freshness import FreshnessRegistry, utc_now
+from armature.steps.result import StepResult, capturing, failure_message
 from armature.tracking import RunTracker
 
 # Initialisation du logger
@@ -125,9 +125,9 @@ def run_maintenance(
     """Maintain the DuckLake catalogs listed in the parameters.
 
     Args:
-        catalogs: Factory of catalog connectors
-            (:class:`kedro_pipeline.io.datasets.DuckLakeCatalogs`): ``connector(location)``
-            returns an unconnected connector, ``pg`` and ``s3`` hold the
+        catalogs: Factory of catalog connectors (the catalogs dataset of the
+            Kedro integration): ``connector(location)`` returns an unconnected
+            connector, ``pg`` and ``s3`` hold the
             credentials, ``has_postgres`` tells whether the catalogs live in
             PostgreSQL. May be ``None`` when no catalog is configured.
         params: The ``maintenance`` parameters (``CATALOGS``,

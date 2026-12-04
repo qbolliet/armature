@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 from kedro.io import DatasetError
 
-from conftest import file_connector_factory
+from tests.conftest import file_connector_factory
 from kedro_pipeline.io.datasets import (
     DuckLakeTableDataset,
     FreshnessRegistryDataset,
@@ -23,9 +23,9 @@ from kedro_pipeline.io.datasets import (
     s3_storage_options,
     template_fields,
 )
-from kedro_pipeline.io.ducklake import DuckLakeLocation, DuckLakeTable, MissingCredentialsError
-from kedro_pipeline.io.freshness import FreshnessRegistry, RegistryEntry, Unit, utc_now
-from kedro_pipeline.io.serving import ServingCatalog
+from armature.ducklake import DuckLakeLocation, DuckLakeTable, MissingCredentialsError
+from armature.freshness import FreshnessRegistry, RegistryEntry, Unit, utc_now
+from armature.serving import ServingCatalog
 
 LOCATION = {
     "dbname": "vulnerabilities", "catalog_alias": "vulnerabilities", "schema": "indicators",
@@ -124,7 +124,7 @@ def test_missing_credentials_fail_before_any_connection() -> None:
 
 
 def test_table_dataset_loads_a_lazy_handle_without_connecting(monkeypatch) -> None:
-    import kedro_pipeline.io.ducklake as ducklake
+    import armature.ducklake.connector as ducklake
 
     monkeypatch.setattr(ducklake, "build_connector", _ExplodingFactory())
     dataset = DuckLakeTableDataset(location=LOCATION, credentials=CREDENTIALS)

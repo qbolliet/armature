@@ -38,9 +38,10 @@ from typing import Any, Dict, Iterable, Mapping, Optional
 import pandas as pd
 
 # Modules du package
-from kedro_pipeline.io.freshness import ForceSpec
-from kedro_pipeline.io.ducklake import workflow_run_id
-from kedro_pipeline.steps.result import StepResult
+from kedro_pipeline.freshness_scope import FORCE_SCOPE_FILTERS
+from armature.freshness import ForceSpec
+from armature.ducklake import workflow_run_id
+from armature.steps.result import StepResult
 from armature.tracking import RunTracker
 from armature.tracking.sections import SectionsRegistry
 
@@ -248,12 +249,12 @@ class NodeReporting:
 
         Args:
             result: Step result reported (see
-                :func:`~kedro_pipeline.io.tracking.build_node_report`).
+                :func:`~armature.tracking.publish.build_node_report`).
 
         Returns:
             Whether the report was built and handed to the tracker.
         """
-        from kedro_pipeline.io.tracking import build_node_report, node_context, publish_run_report
+        from armature.tracking.publish import build_node_report, node_context, publish_run_report
 
         try:
             report = build_node_report(
@@ -290,7 +291,7 @@ def node_reporting(
     Returns:
         The tracking of the node; its trackers are inert without an active run.
     """
-    from kedro_pipeline.io.tracking import build_tracker
+    from armature.tracking.publish import build_tracker
 
     reporting = NodeReporting(
         node=node,
@@ -405,7 +406,7 @@ def force_spec(runtime: Mapping[str, Any]) -> ForceSpec:
         The forcing (the environment is never read: a pod receives its
         forcing as parameters).
     """
-    return ForceSpec.from_runtime(runtime, environ={})
+    return ForceSpec.from_runtime(runtime, environ={}, scope_filters=FORCE_SCOPE_FILTERS)
 
 
 # Fonction du nombre de processus d'une étape
@@ -423,7 +424,7 @@ def n_jobs_of(block: Optional[Mapping[str, Any]], runtime: Mapping[str, Any]) ->
         >>> n_jobs_of({"N_JOBS": 2}, {"N_JOBS": 8}), n_jobs_of({}, {"N_JOBS": 8})
         (2, 8)
     """
-    from kedro_pipeline.parallel import resolve_n_jobs
+    from armature.parallel import resolve_n_jobs
 
     configured = (block or {}).get("N_JOBS")
     if configured is not None and int(configured) > 0:

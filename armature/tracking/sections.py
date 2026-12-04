@@ -44,14 +44,14 @@ class SectionsRegistry:
     Examples:
         >>> def figures(metrics):
         ...     return [f"{len(metrics)} métrique(s)"]
-        >>> registry = SectionsRegistry({"baci": (figures, None)})
-        >>> key_figures, sections = registry.layout("baci")
+        >>> registry = SectionsRegistry({"estimation": (figures, None)})
+        >>> key_figures, sections = registry.layout("estimation")
         >>> key_figures({"a": 1.0}), sections
         (['1 métrique(s)'], None)
         >>> registry.layout("unknown")
         (None, None)
-        >>> "baci" in registry, registry.steps
-        (True, ('baci',))
+        >>> "estimation" in registry, registry.steps
+        (True, ('estimation',))
     """
 
     # Initialisation

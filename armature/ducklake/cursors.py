@@ -6,8 +6,8 @@ into account. It belongs to the consumer, so a skipped or failed run loses
 nothing: the next read covers every snapshot since
 (``statflows.storage.ducklake.tables.changes_since``).
 
-Cursors are stored in a :class:`~kedro_pipeline.io.freshness.FreshnessRegistry`
-(atomic JSON fragments, one per step: ``trade/state/cursors/{step}.json``), one
+Cursors are stored in a :class:`~armature.freshness.FreshnessRegistry`
+(atomic JSON fragments, one per step: ``project/state/cursors/{step}.json``), one
 unit ``(step, catalog, schema)`` per cursor, with the fields ``snapshot`` and
 ``fingerprint`` (digest of what the step reads: schema, key columns, filters).
 The maintenance reads them to never expire a snapshot a cursor still needs.
@@ -19,7 +19,7 @@ change even when the computation fails or a budget defers units):
 2. :meth:`StepCursors.read` the changes up to ``pinned``, map them to the
    units of the step;
 3. flag the touched units ``pending``
-   (:func:`kedro_pipeline.io.freshness.mark_pending`) and save the unit
+   (:func:`armature.freshness.mark_pending`) and save the unit
    registry;
 4. :meth:`StepCursors.advance` then :meth:`StepCursors.save`;
 5. compute the pending units, reading ``AT (VERSION => pinned)``; a successful
@@ -29,7 +29,8 @@ Fallbacks (``CursorRead.fallback``), all meaning "every unit is touched":
 
 - ``absent``: no cursor yet (first run, or a lost cursor file);
 - ``fingerprint``: the fingerprint changed, or the cursor was invalidated
-  (``invalidate-freshness-script --reset-cursor``);
+  (:meth:`StepCursors.invalidate`, called by the freshness invalidation
+  command with its ``--reset-cursor`` option);
 - ``unavailable``: the snapshots following the cursor were expired, or the
   cursor is ahead of the catalog (``ValueError`` of ``changes_since``).
 """
@@ -42,7 +43,7 @@ import logging
 from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Sequence, Tuple
 
 # Modules du package
-from kedro_pipeline.io.freshness import (
+from armature.freshness import (
     FreshnessRegistry,
     RegistryEntry,
     Unit,
@@ -134,11 +135,11 @@ def cursor_fingerprint(schema: str, key_columns: Sequence[str], **selection: Any
         A 16-hex digest.
 
     Examples:
-        >>> cursor_fingerprint("indicators", ["TIME_PERIOD"]) == cursor_fingerprint(
-        ...     "indicators", ["TIME_PERIOD"])
+        >>> cursor_fingerprint("orders", ["TIME_PERIOD"]) == cursor_fingerprint(
+        ...     "orders", ["TIME_PERIOD"])
         True
-        >>> cursor_fingerprint("indicators", ["TIME_PERIOD"], where="a") != cursor_fingerprint(
-        ...     "indicators", ["TIME_PERIOD"], where="b")
+        >>> cursor_fingerprint("orders", ["TIME_PERIOD"], where="a") != cursor_fingerprint(
+        ...     "orders", ["TIME_PERIOD"], where="b")
         True
     """
     return fingerprint(
@@ -209,15 +210,15 @@ class StepCursors:
 
     Args:
         registry: Registry of the cursors (template with a ``{step}`` field,
-            e.g. ``trade/state/cursors/{step}.json``, shared by every step).
+            e.g. ``project/state/cursors/{step}.json``, shared by every step).
         step: Step name.
 
     Examples:
-        >>> from kedro_pipeline.io.freshness import _EmptyLoader
+        >>> from armature.freshness.registry import _EmptyLoader
         >>> registry = FreshnessRegistry("cursors/{step}.json", None, "cursors",
         ...                              shard_of=lambda u: u.get("step"), loader=_EmptyLoader())
-        >>> cursors = StepCursors(registry, "synthesis")
-        >>> cursors.snapshot("vulnerabilities", "indicators") is None
+        >>> cursors = StepCursors(registry, "scores")
+        >>> cursors.snapshot("sales", "orders") is None
         True
     """
 

@@ -10,19 +10,17 @@ Comportement figé :
 - une unité marquée ``pending`` est planifiée (raison ``pending``) jusqu'à son
   enregistrement après succès ;
 - la règle ``upstream_mark_is_newer`` compare les snapshots, et les dates de
-  modification quand aucun snapshot n'est connu ;
-- la vue du registre de téléchargement expose les marques par couple et par lot.
+  modification quand aucun snapshot n'est connu.
 """
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
-from kedro_pipeline.io.cursors import (
+from armature.ducklake.cursors import (
     FALLBACK_ABSENT,
     FALLBACK_FINGERPRINT,
     FALLBACK_UNAVAILABLE,
@@ -31,7 +29,7 @@ from kedro_pipeline.io.cursors import (
     cursor_fingerprint,
     oldest_cursors,
 )
-from kedro_pipeline.io.freshness import (
+from armature.freshness import (
     ForceSpec,
     FreshnessRegistry,
     RegistryEntry,
@@ -42,7 +40,6 @@ from kedro_pipeline.io.freshness import (
     units_to_compute,
     upstream_mark_is_newer,
 )
-from kedro_pipeline.io.registry_views import DownloadRegistryView
 
 KEYS = ["geo", "TIME_PERIOD"]
 BASE = {("FR", "2020"): 1.0, ("FR", "2021"): 2.0, ("DE", "2022"): 3.0}
@@ -162,32 +159,3 @@ def test_mark_rule_compares_snapshots_then_dates() -> None:
     # Aucune donnée jamais écrite : jamais périmé
     assert not upstream_mark_is_newer(unit, entry, UpstreamMark())
     assert not upstream_mark_is_newer(unit, entry, None)
-
-
-def test_registry_view_exposes_data_modification_marks(tmp_path: Path) -> None:
-    path = tmp_path / "registry.json"
-    entries = {
-        "q1": {"agency": "ESTAT", "dataflow": "DS", "last_download": "2026-10-14T03:00:00+00:00",
-               "last_modified": "2026-10-02T03:00:00+00:00", "last_modified_snapshot": 12,
-               "params": {"dimensions": {"reporter": "FR", "product": "01+02"}}},
-        "q2": {"agency": "ESTAT", "dataflow": "DS", "last_download": "2026-10-14T03:00:00+00:00",
-               "params": {"dimensions": {"reporter": "FR", "product": "02"}}},
-        "q3": {"agency": "ESTAT", "dataflow": "DS", "last_download": "2026-10-14T03:00:00+00:00",
-               "last_modified": None, "last_modified_snapshot": None,
-               "params": {"dimensions": {"reporter": "DE", "product": "01"}}},
-        "c1": {"agency": "COMTRADE", "dataflow": "C", "last_download": "2026-10-14T03:00:00+00:00",
-               "last_modified": "2026-10-01T03:00:00+00:00", "last_modified_snapshot": 7,
-               "params": {"periods": [2022, 2023], "products": ["01"]}},
-    }
-    path.write_text(json.dumps({"DOWNLOADS": entries}), encoding="utf-8")
-    view = DownloadRegistryView(path)
-
-    marks = view.pairs_last_modified()
-    assert marks[("FR", "01")] == UpstreamMark(parse_instant("2026-10-02T03:00"), 12)
-    # Requête sans last_modified enregistré : sa date de téléchargement fait office de
-    # borne supérieure de la modification, combinée au snapshot de l'autre requête
-    assert marks[("FR", "02")] == UpstreamMark(parse_instant("2026-10-14T03:00"), 12)
-    # Requête toujours vide : marque vide, couple conservé (mêmes unités que last_download)
-    assert marks[("DE", "01")].is_empty
-    assert set(marks) == set(view.pairs_last_download())
-    assert view.batches_marks_by_year()[2023][("01",)].snapshot == 7

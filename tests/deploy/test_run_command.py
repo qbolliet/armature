@@ -95,7 +95,9 @@ def test_a_comma_inside_a_value_is_refused(fake_session) -> None:
 
 
 def test_the_forcing_parameters_reach_the_force_spec() -> None:
-    from kedro_pipeline.io.freshness import ForceSpec
+    from armature.freshness import ForceSpec
 
     runtime = {"FORCE_STEPS": "partners;synthesis", "FORCE_METRICS": None, "FORCE_METHODS": None}
-    assert set(ForceSpec.from_runtime(runtime, environ={}).steps) == {"partners", "synthesis"}
+    # Aucun filtre de périmètre : seules les étapes forcées sont vérifiées ici
+    force = ForceSpec.from_runtime(runtime, environ={}, scope_filters=())
+    assert set(force.steps) == {"partners", "synthesis"}

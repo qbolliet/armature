@@ -1,11 +1,11 @@
-"""Run tracking of the pipeline: run report, trackers of the Kedro nodes, stale runs.
+"""Publication of the run reports: report, trackers of the Kedro nodes, stale runs.
 
 The report itself is built by pure code (``armature.tracking.report``); this
 module sends it to a :class:`~armature.tracking.RunTracker`: the
 description in the *Overview* tab, the tags, the ``checks/*`` metrics and the
 artifacts (``report/summary.md``, ``report/report.html``, ``report/checks.csv``,
-``failures.csv``, ``tables/*.csv``). It is shared by the transitional scripts
-and the Kedro nodes.
+``failures.csv``, ``tables/*.csv``). It is shared by the command-line entry
+points and the Kedro nodes.
 
 For the Kedro nodes, the MLflow run is opened by the kedro-mlflow hook (one run
 per ``kedro run``, i.e. per Argo task); this module also provides:
@@ -13,8 +13,9 @@ per ``kedro run``, i.e. per Argo task); this module also provides:
 * :func:`build_tracker` — the tracker of that active run (a null tracker when
   tracking is off);
 * :func:`node_unit_runs` — the per-unit factory of the steps that compute
-  several HS vintages in one node: every unit logs into the node's run, its
-  metrics keeping their names and taking the vintage year as MLflow step;
+  several units in one node: every unit logs into the node's run, its metrics
+  keeping their names and taking, as MLflow step, the step the project derives
+  from the unit label (a year, for instance);
 * :func:`build_node_report` — the report of a node from its step result, one
   set of checks per unit when the step computed several units;
 * :func:`close_stale_runs` — closing of the runs a killed task left
@@ -154,7 +155,8 @@ def publish_run_report(
 
     Must be called inside the tracker's ``with`` block, after the step has
     finished and **before** any exit on error (an aggregated ``RuntimeError``,
-    ``sys.exit``…): a failed run carries its report too (PS-08, invariant 3).
+    ``sys.exit``…): a failed run carries its report too, so that the cause of
+    a failure is read in the tracking interface, next to the run it ended.
 
     Sent, each write guarded:
 
@@ -278,37 +280,6 @@ def publish_failure(
 # Construction du rapport d'un run depuis le résultat d'une étape
 # ──────────────────────────────────────────────────────────────────────
 
-# Fonction des métriques d'un calcul de vulnérabilités, préfixées par famille et par sens
-def flow_run_metrics(report: Any, family: str) -> Dict[str, float]:
-    """MLflow metrics of a vulnerability run, prefixed by family and direction.
-
-    The vulnerability runners diagnose each flow direction on its own
-    (``report.flows``); the prefix is applied here, by the caller, so that the
-    import and export distributions are never mixed:
-    ``partners/import/HHI/mean``, ``network/export/SPOF/mean``.
-
-    Args:
-        report: ``VulnerabilityReport`` or ``NetworkVulnerabilityReport`` whose
-            ``flows`` holds one sub-report per direction.
-        family: Family prefix (``"partners"`` or ``"network"``).
-
-    Returns:
-        Slash-separated metric names mapped to their values.
-
-    Examples:
-        >>> from tradestat.trade.vulnerabilities import VulnerabilityReport
-        >>> report = VulnerabilityReport(flows={"export": VulnerabilityReport(cells=3)})
-        >>> flow_run_metrics(report, "partners")["partners/export/cells/n_total"]
-        3.0
-    """
-    from armature.tracking import rekey_metrics
-
-    metrics: Dict[str, float] = {}
-    for flow, sub in report.flows.items():
-        metrics.update(rekey_metrics(sub.to_metrics(prefix=f"{family}.{flow}")))
-    return metrics
-
-
 # Fonction de construction du rapport d'un run à partir du résultat de son étape
 def build_step_report(
     result: Any,
@@ -327,7 +298,7 @@ def build_step_report(
     the sections can use them.
 
     Args:
-        result: :class:`~kedro_pipeline.steps.result.StepResult` of the run.
+        result: :class:`~armature.steps.result.StepResult` of the run.
         node: Node name; it selects the configured checks.
         params: The ``tracking`` parameter block (``CHECKS``, ``REPORT``).
         sections: Registry giving the key figures and sections of each step
@@ -340,7 +311,7 @@ def build_step_report(
         The :class:`~armature.tracking.report.RunReport`.
 
     Examples:
-        >>> from kedro_pipeline.steps.result import StepResult
+        >>> from armature.steps.result import StepResult
         >>> report = build_step_report(
         ...     StepResult("unknown"), node="n", params={}, sections=SectionsRegistry())
         >>> report.key_figures, report.sections
@@ -454,51 +425,29 @@ def tag_active_experiment() -> None:
         logger.warning(f"Type de l'expérience MLflow non posé : {exc}")
 
 
-# Motif d'un libellé de millésime (« HS2017 ») : lettres puis année sur quatre chiffres
-_VINTAGE_LABEL = re.compile(r"^[A-Za-z]+(\d{4})$")
-
-
-# Fonction du step MLflow d'une unité
-def vintage_step(label: str) -> Optional[int]:
-    """Return the MLflow step of a unit labelled by an HS vintage: its year.
-
-    Args:
-        label: Unit label (``"HS2017"``).
-
-    Returns:
-        The year, ``None`` when the label is not a vintage.
-
-    Examples:
-        >>> vintage_step("HS2017"), vintage_step("coverage")
-        (2017, None)
-    """
-    match = _VINTAGE_LABEL.match(str(label))
-    return int(match.group(1)) if match else None
-
-
 # Tracker d'une unité dans le run du nœud
 class UnitTracker:
-    """Tracker of one unit (an HS vintage) inside the run of its node.
+    """Tracker of one unit (an edition of a dataset…) inside the run of its node.
 
     Several units of a node share its run. Their metrics keep their names and
-    take the unit's step (the vintage year) when they carry none, so that each
-    metric draws one point per vintage instead of being overwritten. Tags,
+    take the unit's step (a year, for instance) when they carry none, so that
+    each metric draws one point per unit instead of being overwritten. Tags,
     parameters and artifact paths are prefixed with the unit label: a tag would
     be overwritten, and MLflow refuses to change a logged parameter.
 
     Args:
         inner: Tracker of the node's run.
-        label: Unit label (``"HS2017"``).
+        label: Unit label (``"E2017"``).
         step: Step of the unit's metrics; ``None`` keeps the step of each call.
 
     Examples:
         >>> from armature.tracking import CapturingTracker
         >>> inner = CapturingTracker()
-        >>> unit = UnitTracker(inner, "HS2017", 2017)
+        >>> unit = UnitTracker(inner, "E2017", 2017)
         >>> unit.set_tags({"created": "True"})
-        >>> unit.log_metrics({"network/import/cells/n_total": 3.0})
+        >>> unit.log_metrics({"scores/cells/n_total": 3.0})
         >>> inner.tags, inner.metrics
-        ({'HS2017/created': 'True'}, {'network/import/cells/n_total': 3.0})
+        ({'E2017/created': 'True'}, {'scores/cells/n_total': 3.0})
     """
 
     # Initialisation
@@ -581,37 +530,45 @@ class UnitTracker:
 
 
 # Fabrique des runs d'unités d'un nœud Kedro : toutes les unités dans le run du nœud
-def node_unit_runs(tracker: Optional[RunTracker] = None) -> Any:
+def node_unit_runs(
+    tracker: Optional[RunTracker] = None,
+    *,
+    unit_step: Callable[[str], Optional[int]],
+) -> Any:
     """Return the unit-run factory of a Kedro node (one run per node, not per unit).
 
-    Every unit (a pass of the partner metrics, an HS vintage of the network
-    metrics) logs into the node's run through a :class:`UnitTracker` (step =
-    vintage year). No report is published per unit: the node publishes one
+    Every unit (a pass, an edition of a dataset…) logs into the node's run
+    through a :class:`UnitTracker`, whose MLflow step is given by
+    ``unit_step``. No report is published per unit: the node publishes one
     report, with one set of checks per unit (:func:`build_node_report`). An
     exception raised inside the block crosses it; the step records the failed
     unit and goes on.
 
     Args:
         tracker: Tracker of the node's run; the null tracker when ``None``.
+        unit_step: Gives the MLflow step of a unit from its label (``None``:
+            each call keeps its own step). The project chooses it: a year read
+            in the label draws one point per edition.
 
     Returns:
-        The :class:`~kedro_pipeline.steps.result.UnitRuns` factory.
+        The :class:`~armature.steps.result.UnitRuns` factory.
 
     Examples:
         >>> from armature.tracking import CapturingTracker
         >>> inner = CapturingTracker()
-        >>> with node_unit_runs(inner)("HS2022", {"vintage": "HS2022"}) as run:
-        ...     run.tracker.log_metrics({"network/import/cells/n_total": 1.0})
+        >>> runs = node_unit_runs(inner, unit_step=lambda label: int(label[1:]))
+        >>> with runs("E2022", {"edition": "E2022"}) as run:
+        ...     run.tracker.log_metrics({"scores/cells/n_total": 1.0})
         >>> inner.tags
-        {'HS2022/vintage': 'HS2022'}
+        {'E2022/edition': 'E2022'}
     """
-    from kedro_pipeline.steps.result import UnitRun
+    from armature.steps.result import UnitRun
 
     target = NULL_TRACKER if tracker is None else tracker
 
     @contextmanager
     def runs(label: str, tags: Mapping[str, str]) -> Iterator[Any]:
-        unit = UnitTracker(target, label, vintage_step(label))
+        unit = UnitTracker(target, label, unit_step(label))
         unit.set_tags(dict(tags))
         yield UnitRun(tracker=unit)
 
@@ -710,8 +667,8 @@ def build_node_report(
 
     * a result without unit runs is reported as by the scripts
       (:func:`build_step_report`);
-    * a result whose units ran in the node's run (``children``: passes, HS
-      vintages) is reported once: the configured checks are evaluated on the
+    * a result whose units ran in the node's run (``children``: passes,
+      editions…) is reported once: the configured checks are evaluated on the
       metrics of **each** unit (labelled ``"<check> — <unit>"``), the implicit
       checks on the units of the node, the verdict is the worst result, and
       the key figures, sections and tables of each unit are prefixed with its
@@ -721,7 +678,7 @@ def build_node_report(
       computation as a defect.
 
     Args:
-        result: :class:`~kedro_pipeline.steps.result.StepResult` of the node.
+        result: :class:`~armature.steps.result.StepResult` of the node.
         node: Node (task) name; it selects the configured checks.
         tracking: The ``tracking`` parameters (``CHECKS``, ``REPORT``).
         sections: Registry giving the key figures and sections of each step.
@@ -731,9 +688,9 @@ def build_node_report(
         The :class:`~armature.tracking.report.RunReport`.
 
     Examples:
-        >>> from kedro_pipeline.steps.result import StepResult
+        >>> from armature.steps.result import StepResult
         >>> report = build_node_report(
-        ...     StepResult("synthesis", reportable=False), node="n", tracking={}, sections=SectionsRegistry())
+        ...     StepResult("scores", reportable=False), node="n", tracking={}, sections=SectionsRegistry())
         >>> report.health, report.key_figures
         ('ok', ['rien à recalculer : toutes les unités sont à jour'])
     """
@@ -829,7 +786,7 @@ def close_stale_runs(
         The number of runs closed.
 
     Examples:
-        >>> close_stale_runs(None, ["trade-00-maintenance"])
+        >>> close_stale_runs(None, ["project-00-maintenance"])
         0
     """
     if not workflow_id or not experiments:

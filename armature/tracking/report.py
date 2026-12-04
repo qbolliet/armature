@@ -13,7 +13,7 @@ import pandas as pd
 # Ce module est PUR : ni MLflow, ni écriture de fichier, ni Kedro. Il évalue des
 # contrôles sur des métriques et met en forme le rapport d'un run (description
 # Markdown, page HTML, table des contrôles). La publication vers MLflow vit dans
-# ``kedro_pipeline.io.tracking``.
+# ``armature.tracking.publish``.
 
 # Opérateurs de comparaison admis dans un contrôle
 _OPERATORS: Dict[str, Callable[[float, float], bool]] = {
@@ -64,7 +64,7 @@ class Check:
     """Declarative check on one metric of a run.
 
     Args:
-        metric: Metric name, e.g. ``"baci/gravity/r_squared"``.
+        metric: Metric name, e.g. ``"model/fit/r_squared"``.
         op: Comparison operator, one of ``< <= > >= == !=``. The check
             *passes* when ``value <op> threshold`` holds.
         threshold: Reference value.
@@ -139,7 +139,7 @@ def checks_for_node(node: str, config: Mapping[str, Any]) -> List[Check]:
     wildcard (:mod:`fnmatch`), and every matching key contributes.
 
     Args:
-        node: Node (script) name, e.g. ``"process_baci_HS2017"``.
+        node: Node (script) name, e.g. ``"estimate_E2017"``.
         config: The ``tracking`` configuration block, or its ``CHECKS``
             mapping directly. Each entry is a mapping with ``metric``, ``op``,
             ``threshold`` and optionally ``severity`` and ``label``.
@@ -153,9 +153,9 @@ def checks_for_node(node: str, config: Mapping[str, Any]) -> List[Check]:
     Examples:
         >>> config = {"CHECKS": {
         ...     "download_*": [{"metric": "download/processed", "op": ">", "threshold": 0}],
-        ...     "process_baci_*": [{"metric": "baci/flows", "op": ">", "threshold": 0,
-        ...                         "severity": "error", "label": "Flux écrits"}]}}
-        >>> [c.metric for c in checks_for_node("download_comtrade", config)]
+        ...     "estimate_*": [{"metric": "model/rows", "op": ">", "threshold": 0,
+        ...                     "severity": "error", "label": "Lignes écrites"}]}}
+        >>> [c.metric for c in checks_for_node("download_sales", config)]
         ['download/processed']
         >>> checks_for_node("publish_serving", config)
         []
@@ -469,7 +469,7 @@ class RunReport:
     """Everything needed to judge the execution of one run.
 
     Args:
-        node: Node (script) name, e.g. ``"process_baci_HS2017"``.
+        node: Node (script) name, e.g. ``"estimate_E2017"``.
         title: Heading of the report; ``node`` when empty.
         health: Verdict, ``"ok"``, ``"warning"`` or ``"failed"``.
         context: Execution context. Known keys: ``workflow_id``, ``env``,
@@ -483,10 +483,10 @@ class RunReport:
         max_failures_listed: Failures listed in the description.
 
     Examples:
-        >>> report = RunReport(node="download_comtrade", health="ok",
+        >>> report = RunReport(node="download_sales", health="ok",
         ...                    units=Units(10, 10, 0), key_figures=["10 requêtes"])
         >>> report.to_markdown().splitlines()[0]
-        '### ✅ download_comtrade — ok'
+        '### ✅ download_sales — ok'
     """
 
     node: str
@@ -539,22 +539,22 @@ class RunReport:
 
         Examples:
             >>> from armature.tracking.report import Check, CheckResult
-            >>> bad = CheckResult(Check("r2", ">=", 0.5, "warning", "R² de la gravité"), 0.42, "warning")
-            >>> report = RunReport(node="process_baci_HS2017", health="warning",
-            ...                    units=Units(1, 1, 0, "1 millésime"), checks=[bad])
+            >>> bad = CheckResult(Check("r2", ">=", 0.5, "warning", "R² du modèle"), 0.42, "warning")
+            >>> report = RunReport(node="estimate_E2017", health="warning",
+            ...                    units=Units(1, 1, 0, "1 édition"), checks=[bad])
             >>> print(report.to_markdown())
-            ### ⚠️ process_baci_HS2017 — avertissement
+            ### ⚠️ estimate_E2017 — avertissement
             Exécution locale
             <BLANKLINE>
             | Unités prévues | Réussies | En échec |
             |---:|---:|---:|
-            | 1 millésime | 1 | 0 |
+            | 1 édition | 1 | 0 |
             <BLANKLINE>
             **Contrôles** : 0 ✅ · 1 ⚠️ · 0 ❌ · 0 ⏭️
             <BLANKLINE>
             | | Contrôle | Valeur | Seuil |
             |---|---|---:|---|
-            | ⚠️ | R² de la gravité | 0,42 | ≥ 0,5 |
+            | ⚠️ | R² du modèle | 0,42 | ≥ 0,5 |
             <BLANKLINE>
             **Détail** : rapport complet `report/report.html` (Artifacts) · métriques par section (Model metrics) · ressources (System metrics)
         """
@@ -738,8 +738,8 @@ def _checks_html(results: Sequence[CheckResult]) -> str:
         HTML fragment; the labels and metrics are escaped.
 
     Examples:
-        >>> r = CheckResult(Check("baci/flows", ">", 0, "error", "Flux écrits"), 12.0, "passed")
-        >>> "Flux écrits" in _checks_html([r]) and "baci/flows" in _checks_html([r])
+        >>> r = CheckResult(Check("model/rows", ">", 0, "error", "Lignes écrites"), 12.0, "passed")
+        >>> "Lignes écrites" in _checks_html([r]) and "model/rows" in _checks_html([r])
         True
     """
     rows = "".join(

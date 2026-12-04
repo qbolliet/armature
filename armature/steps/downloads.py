@@ -72,7 +72,7 @@ def check_download_report(report: Any, max_error_ratio: Optional[float]) -> None
         >>> check_download_report(ko, 0.5)
         Traceback (most recent call last):
             ...
-        kedro_pipeline.io.download_report.DownloadFailureError: 10/10 queries failed (100%), above the tolerated 50%; errors: X x10 (e.g. m)
+        armature.steps.downloads.DownloadFailureError: 10/10 queries failed (100%), above the tolerated 50%; errors: X x10 (e.g. m)
     """
     # Contrôle désactivé
     if max_error_ratio is None:
@@ -105,9 +105,10 @@ def check_download_report(report: Any, max_error_ratio: Optional[float]) -> None
 def download_run_metrics(report: Any) -> Dict[str, float]:
     """Return the run-level metrics of a download report, ``/``-separated.
 
-    ``statflows`` reports emit dotted keys (``download.errors``); this rekeys them for
-    MLflow (ARCH C-19) and adds the two shares the run checks rely on, which the
-    report does not carry:
+    ``statflows`` reports emit dotted keys (``download.errors``); this rekeys them
+    with ``/`` separators, since MLflow groups the charts of a run by
+    slash-separated prefix, and adds the two shares the run checks rely on, which
+    the report does not carry:
 
     * ``download/error_share``: failed queries over attempted queries
       (``report.queries``), like :func:`check_download_report`;

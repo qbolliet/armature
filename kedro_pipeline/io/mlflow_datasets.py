@@ -30,7 +30,8 @@ from kedro_mlflow.io.metrics import MlflowMetricsHistoryDataset
 import pandas as pd
 
 # Modules du package
-from kedro_pipeline.io.tracking import active_run_id, vintage_step
+from armature.tracking.publish import active_run_id
+from kedro_pipeline.reporting.metrics import vintage_step
 from armature.tracking import ActiveRunTracker
 
 # Initialisation du logger

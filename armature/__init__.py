@@ -1,8 +1,23 @@
 """Generic production skeleton of Kedro pipelines.
 
 The package gathers what any pipeline brought to production needs, whatever
-its domain: run tracking (protocol, trackers, MLflow adapter, run reports) and
-the methodological lock (code digests deciding when results are recomputed).
-It never imports a methodology package nor a project: the project hands it
-its own declarations (report sections, lock sources) as arguments.
+its domain:
+
+- DuckLake access (:mod:`armature.ducklake`): schema locations, connectors,
+  table write handles, cursors of the downstream steps and maintenance
+  operations;
+- freshness registries (:mod:`armature.freshness`): units of work,
+  methodological fingerprints, one-off forcing and the decision of what to
+  recompute;
+- the serving catalog read by the dashboards (:mod:`armature.serving`);
+- generic steps (:mod:`armature.steps`): step results, DuckLake maintenance,
+  failure policy of the downloads;
+- parallelism inside a pod (:mod:`armature.parallel`);
+- run tracking (protocol, trackers, MLflow adapter, run reports and their
+  publication) and the methodological lock (code digests deciding when
+  results are recomputed).
+
+It never imports a methodology package nor a project: the project hands it its
+own declarations (report sections, lock sources, scope filters of a forcing,
+step of a unit run) as arguments.
 """

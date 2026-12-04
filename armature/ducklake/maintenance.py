@@ -1,6 +1,6 @@
 """Low-level operations of the DuckLake maintenance: metadata queries, DuckLake procedures, PostgreSQL vacuum and backup.
 
-The maintenance step (:mod:`kedro_pipeline.steps.maintenance`) sequences these
+The maintenance step (:mod:`armature.steps.maintenance`) sequences these
 operations; this module holds the SQL, the object storage and the subprocess
 calls, so that the step stays readable and each operation can be tested alone.
 
@@ -141,8 +141,8 @@ def metadata_catalog(alias: str) -> str:
         ``"__ducklake_metadata_<alias>"``, quoted.
 
     Examples:
-        >>> metadata_catalog("comtrade")
-        '"__ducklake_metadata_comtrade"'
+        >>> metadata_catalog("sales")
+        '"__ducklake_metadata_sales"'
     """
     return quote_ident(f"__ducklake_metadata_{alias}")
 
@@ -179,7 +179,7 @@ def match_partitions(
     """Return the partition columns configured for a schema of a catalog.
 
     Keys of ``partitions`` have the form ``<catalog>.<schema>``; the schema part
-    accepts shell wildcards (``baci_hs*``). The first matching key wins.
+    accepts shell wildcards (``orders_*``). The first matching key wins.
 
     Args:
         partitions: Configured partitions, or ``None``.
@@ -190,10 +190,10 @@ def match_partitions(
         The partition columns, or ``None`` when no key matches.
 
     Examples:
-        >>> parts = {"comtrade.baci_hs*": ["year"], "eurostat.DS_045409": ["reporter"]}
-        >>> match_partitions(parts, "comtrade", "baci_hs2017")
+        >>> parts = {"sales.orders_*": ["year"], "stock.levels": ["region"]}
+        >>> match_partitions(parts, "sales", "orders_2017")
         ['year']
-        >>> match_partitions(parts, "eurostat", "other") is None
+        >>> match_partitions(parts, "stock", "other") is None
         True
     """
     for key, columns in (partitions or {}).items():
@@ -485,7 +485,7 @@ def expire_snapshots(
     The cutoff is derived from the injected instant (the library wrapper reads
     the system clock). The most recent snapshot is always kept. With
     ``keep_from`` (the oldest cursor of a downstream step on this catalog,
-    :func:`kedro_pipeline.io.cursors.oldest_cursors`), the cutoff never passes
+    :func:`armature.ducklake.cursors.oldest_cursors`), the cutoff never passes
     that snapshot, so the changes a step has not read yet stay readable; the
     ``max_retention_days`` ceiling still applies, so that an abandoned cursor
     never blocks the expiration forever (that step then falls back to a full
@@ -676,8 +676,8 @@ def repartition_command(alias: str, schema: str, table: str, columns: Sequence[s
         The command, to run on a connection attached to the catalog.
 
     Examples:
-        >>> repartition_command("comtrade", "C_A_HS", "fact_table", ["refYear"])
-        "DuckLakeMaintenance(conn, catalog_alias='comtrade', schema='C_A_HS').repartition('fact_table', partition_by=['refYear'], schema='C_A_HS')"
+        >>> repartition_command("sales", "orders", "fact_table", ["year"])
+        "DuckLakeMaintenance(conn, catalog_alias='sales', schema='orders').repartition('fact_table', partition_by=['year'], schema='orders')"
     """
     return (
         f"DuckLakeMaintenance(conn, catalog_alias={alias!r}, schema={schema!r})"

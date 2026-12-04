@@ -1,15 +1,18 @@
-"""Serving catalog: DuckLake tables read directly by Superset (PS-29.1, PD-21).
+"""Serving catalog: DuckLake tables read directly by a BI tool (Superset).
+
+The serving layer is a dedicated DuckLake catalog the dashboards read without
+any intermediate API: its tables must therefore change atomically, and only
+when a publication fully succeeded.
 
 :class:`ServingCatalog` is a lazy handle: nothing connects at instantiation.
 :meth:`ServingCatalog.connect` opens one DuckDB session that attaches the
-``serving`` catalog for writing and the source catalogs (``eurostat``,
-``comtrade``, ``vulnerabilities``) ``READ_ONLY``, so the serving queries
-reference them by alias. :meth:`ServingCatalog.publish` materialises every
+serving catalog for writing and the source catalogs of the project
+``READ_ONLY``, so the serving queries reference them by alias. :meth:`ServingCatalog.publish` materialises every
 table of a publication in **one** transaction: a concurrent reader (Superset)
 keeps seeing the previous snapshot until ``COMMIT``, and any failure rolls the
 whole publication back.
 
-Behaviour checked on DuckDB 1.5.3 with a file catalog (ARCH PS-29.1):
+Behaviour checked on DuckDB 1.5.3 with a file catalog:
 ``CREATE OR REPLACE TABLE … LIMIT 0`` + ``ALTER TABLE … SET PARTITIONED BY`` +
 ``INSERT … ORDER BY`` on several tables inside one transaction, snapshot
 isolation of a concurrent reader, full ``ROLLBACK``, ``DELETE`` + ``INSERT`` of
@@ -23,8 +26,8 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterator, Mapping, Optional, Sequence, Set
 
-# Modules internes
-from kedro_pipeline.io.ducklake import DuckLakeLocation, build_connector
+# Modules du package
+from armature.ducklake import DuckLakeLocation, build_connector
 
 # Logger
 logger = logging.getLogger(__name__)
@@ -130,15 +133,15 @@ class ServingCatalog:
     """Lazy handle on the ``serving`` DuckLake catalog and its read-only sources.
 
     Args:
-        location: Serving catalog (``dbname`` ``serving``, ``schema``
-            ``serving.SCHEMA``, data under ``trade/datasets/serving/``).
+        location: Serving catalog (e.g. ``dbname`` ``serving``, data under
+            ``project/datasets/serving/``).
         pg: PostgreSQL credentials (``pg_credentials_from_env``); the same
-            ``trade-postgres-credentials`` as every other catalog.
+            credentials as every other catalog of the project.
         s3: S3 credentials (``s3_credentials_from_env``).
         sources: Source catalogs attached ``READ_ONLY``, keyed by alias.
         connector_factory: Builds an unconnected connector from
             ``(location, pg, s3, create_db_if_missing=…, read_only=…)``;
-            :func:`~kedro_pipeline.io.ducklake.build_connector` by default,
+            :func:`~armature.ducklake.build_connector` by default,
             a file-catalog factory in tests.
 
     Examples:
@@ -313,7 +316,7 @@ class ServingCatalog:
         before_commit: Optional[Callable[[Any], None]] = None,
         conn: Any = None,
     ) -> Dict[str, TableStats]:
-        """Publish every table in a single transaction (PS-29.1).
+        """Publish every table in a single transaction.
 
         ``full`` recreates each table (schema, partitioning, sorted insert);
         ``by_year`` deletes then reinserts the requested years of the

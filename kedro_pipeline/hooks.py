@@ -96,7 +96,7 @@ class TradeRunHooks:
             pipeline: Pipeline about to run.
             catalog: Catalog of the run (``params:tracking``, ``params:runtime``).
         """
-        from kedro_pipeline.io.tracking import build_tracker, tag_active_experiment
+        from armature.tracking.publish import build_tracker, tag_active_experiment
 
         self._task = task_name(run_params)
         self._tracking = _load_parameter(catalog, TRACKING_INPUT)
@@ -124,7 +124,7 @@ class TradeRunHooks:
             The updated ``params:runtime`` / ``params:tracking`` inputs, or
             ``None`` when the node reads neither.
         """
-        from kedro_pipeline.io.tracking import CONTEXT_KEY
+        from armature.tracking.publish import CONTEXT_KEY
 
         updates: Dict[str, Any] = {}
         runtime = inputs.get(RUNTIME_INPUT)
@@ -151,7 +151,7 @@ class TradeRunHooks:
             node: The failed node.
             catalog: The data catalog of the run.
         """
-        from kedro_pipeline.io.tracking import build_tracker, publish_failure
+        from armature.tracking.publish import build_tracker, publish_failure
         from kedro_pipeline.pipelines._common import progress_of, reporting_values
 
         result = getattr(error, "step_result", None)
@@ -245,7 +245,7 @@ def run_context(
         >>> context["workflow_id"], context["env"]
         ('wf-1', 'cloud')
     """
-    from kedro_pipeline.io.tracking import render_links
+    from armature.tracking.publish import render_links
 
     workflow_id = environ.get(WORKFLOW_ID_VARIABLE) or None
     context = {
@@ -286,11 +286,14 @@ def run_tags(
         >>> tags["mlflow.runName"], tags["git_sha"], tags["forced"]
         ('publish_serving-wf-1', '6f24c6c', 'none')
     """
-    from kedro_pipeline.io.freshness import ForceSpec
+    from kedro_pipeline.freshness_scope import FORCE_SCOPE_FILTERS
+    from armature.freshness import ForceSpec
 
     workflow_id = environ.get(WORKFLOW_ID_VARIABLE) or None
     try:
-        forced = ForceSpec.from_runtime(runtime, environ={}).describe() or "none"
+        forced = ForceSpec.from_runtime(
+            runtime, environ={}, scope_filters=FORCE_SCOPE_FILTERS
+        ).describe() or "none"
     except Exception:
         forced = "none"
     tags = {
@@ -321,6 +324,6 @@ def with_resolved_n_jobs(runtime: Mapping[str, Any]) -> Dict[str, Any]:
         >>> with_resolved_n_jobs({"N_JOBS": None})["N_JOBS"] >= 1
         True
     """
-    from kedro_pipeline.parallel import resolve_n_jobs
+    from armature.parallel import resolve_n_jobs
 
     return {**dict(runtime), "N_JOBS": resolve_n_jobs(runtime.get("N_JOBS"))}

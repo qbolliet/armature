@@ -8,21 +8,21 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from kedro_pipeline.io.ducklake import (
+from armature.ducklake import (
     BorrowedReader,
     ConnectionReader,
     DuckLakeLocation,
     DuckLakeTable,
     attached_catalog_alias,
 )
-from kedro_pipeline.io.tracking import build_step_report
-from kedro_pipeline.steps.result import StepResult, failure_message, mark, shared_runs
+from armature.tracking.publish import build_step_report
+from armature.steps.result import StepResult, failure_message, mark, shared_runs
 from armature.tracking import CapturingTracker
 from armature.tracking.sections import SectionsRegistry
 
 ROOT = Path(__file__).resolve().parents[2]
 LOCATION = DuckLakeLocation(
-    dbname="vulnerabilities", catalog_alias="vulnerabilities", schema="indicators",
+    dbname="scores", catalog_alias="scores", schema="indicators",
     bucket=None, data_path="data",
 )
 
@@ -41,20 +41,20 @@ def _factory(location, pg, s3, **kwargs):
 
 
 def test_raise_if_failed_is_silent_without_failures() -> None:
-    StepResult("synthesis", 3, 3).raise_if_failed()
+    StepResult("scores", 3, 3).raise_if_failed()
 
 
 def test_raise_if_failed_raises_the_step_exception_with_its_cause() -> None:
-    cause = ValueError("gravité impossible")
-    failure = RuntimeError("1 millésime(s) en échec sur 2 : ['HS2017']")
+    cause = ValueError("estimation impossible")
+    failure = RuntimeError("1 édition(s) en échec sur 2 : ['E2017']")
     failure.__cause__ = cause
     result = StepResult(
-        "baci", 2, 1, failures={"HS2017": failure_message(cause)}, failure_exception=failure,
+        "estimation", 2, 1, failures={"E2017": failure_message(cause)}, failure_exception=failure,
     )
-    with pytest.raises(RuntimeError, match="1 millésime") as info:
+    with pytest.raises(RuntimeError, match="1 édition") as info:
         result.raise_if_failed()
     assert info.value.__cause__ is cause
-    assert result.failures == {"HS2017": "ValueError: gravité impossible"}
+    assert result.failures == {"E2017": "ValueError: estimation impossible"}
 
 
 def test_raise_if_failed_defaults_to_a_runtime_error_naming_the_units() -> None:
@@ -77,9 +77,9 @@ def test_failed_count_defaults_to_the_failures() -> None:
 def test_shared_runs_yield_the_caller_tracker_without_report() -> None:
     tracker = CapturingTracker()
     runs = shared_runs(tracker)
-    with runs("HS2017", {"vintage": "HS2017"}) as run:
+    with runs("E2017", {"edition": "E2017"}) as run:
         run.tracker.log_metrics({"a/b": 1.0})
-        run.publish(StepResult("baci"))
+        run.publish(StepResult("estimation"))
     assert run.tracker is tracker and run.progress is None and tracker.metrics == {"a/b": 1.0}
 
 
@@ -88,8 +88,8 @@ def test_mark_updates_the_progress_holder() -> None:
         step = None
 
     progress = Progress()
-    mark(progress, "redressement BACI")
-    assert progress.step == "redressement BACI"
+    mark(progress, "estimation du modèle")
+    assert progress.step == "estimation du modèle"
 
 
 def test_step_report_uses_the_layout_and_the_run_metrics() -> None:
@@ -135,11 +135,11 @@ def test_attached_alias_is_the_connector_one() -> None:
 
 
 def test_step_functions_never_read_the_environment() -> None:
-    """Aucune lecture de variable d'environnement dans les fonctions d'étape."""
+    """Aucune lecture de variable d'environnement dans les fonctions d'étape génériques."""
     pattern = re.compile(r"os\.environ|getenv\(")
     offenders = [
         path.name
-        for path in sorted((ROOT / "kedro_pipeline" / "steps").glob("*.py"))
+        for path in sorted((ROOT / "armature" / "steps").glob("*.py"))
         if pattern.search(path.read_text(encoding="utf-8"))
     ]
     assert offenders == []

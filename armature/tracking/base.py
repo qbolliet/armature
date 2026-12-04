@@ -562,7 +562,7 @@ def flatten_metrics(payload: Any, prefix: str = "", sep: str = ".") -> Dict[str,
 
     Args:
         payload: Report (dataclass instance) or mapping to flatten.
-        prefix: Prefix prepended to every key, e.g. ``"baci"``.
+        prefix: Prefix prepended to every key, e.g. ``"estimation"``.
         sep: Separator joining the levels of a key. ``"/"`` makes the MLflow
             interface group the charts by section.
 
@@ -599,7 +599,7 @@ def flatten_metrics(payload: Any, prefix: str = "", sep: str = ".") -> Dict[str,
 def rekey_metrics(metrics: Mapping[str, float], sep: str = "/") -> Dict[str, float]:
     """Replace the dots of dotted metric keys by another separator.
 
-    The report classes emit dotted keys (``baci.gravity.r_squared``); the
+    The report classes emit dotted keys (``model.fit.r_squared``); the
     MLflow interface only groups the charts by section when levels are
     separated by ``/``. Rekeying at the call site leaves the ``to_metrics``
     methods, and their tests, untouched.
@@ -612,8 +612,8 @@ def rekey_metrics(metrics: Mapping[str, float], sep: str = "/") -> Dict[str, flo
         New mapping with the rekeyed names, values unchanged.
 
     Examples:
-        >>> rekey_metrics({"baci.gravity.r_squared": 0.7, "coverage/share_min": 1.0})
-        {'baci/gravity/r_squared': 0.7, 'coverage/share_min': 1.0}
+        >>> rekey_metrics({"model.fit.r_squared": 0.7, "coverage/share_min": 1.0})
+        {'model/fit/r_squared': 0.7, 'coverage/share_min': 1.0}
     """
     return {str(name).replace(".", sep): value for name, value in metrics.items()}
 

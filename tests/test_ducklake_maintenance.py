@@ -1,4 +1,4 @@
-"""Tests des opérations de bas niveau de la maintenance DuckLake (``kedro_pipeline.io.maintenance``).
+"""Tests des opérations de bas niveau de la maintenance DuckLake (``armature.ducklake.maintenance``).
 
 Catalogue DuckLake fichier temporaire (fixture ``ducklake_conn``), aucun réseau. Le sous-processus
 ``pg_dump`` est simulé, le stockage S3 par ``moto``.
@@ -14,7 +14,7 @@ from typing import Any, List
 
 import pytest
 
-from kedro_pipeline.io import maintenance as ops
+from armature.ducklake import maintenance as ops
 
 ALIAS = "db"
 SCHEMA = "s1"
@@ -46,12 +46,12 @@ def test_weekly_day_changes_with_the_timezone() -> None:
 
 
 def test_match_partitions_wildcards_and_first_match() -> None:
-    partitions = {"comtrade.baci_hs*": ["year"], "comtrade.baci_hs2017": ["other"], "eurostat.DS_1": ["reporter"]}
-    assert ops.match_partitions(partitions, "comtrade", "baci_hs2022") == ["year"]
-    assert ops.match_partitions(partitions, "comtrade", "baci_hs2017") == ["year"]
-    assert ops.match_partitions(partitions, "eurostat", "DS_1") == ["reporter"]
-    assert ops.match_partitions(partitions, "eurostat", "DS_2") is None
-    assert ops.match_partitions(None, "eurostat", "DS_1") is None
+    partitions = {"sales.orders_*": ["year"], "sales.orders_2017": ["other"], "stock.levels_1": ["region"]}
+    assert ops.match_partitions(partitions, "sales", "orders_2022") == ["year"]
+    assert ops.match_partitions(partitions, "sales", "orders_2017") == ["year"]
+    assert ops.match_partitions(partitions, "stock", "levels_1") == ["region"]
+    assert ops.match_partitions(partitions, "stock", "levels_2") is None
+    assert ops.match_partitions(None, "stock", "levels_1") is None
 
 
 def test_table_measure_derived_values() -> None:
@@ -124,19 +124,19 @@ def test_prune_backups_keeps_the_newest(aws_env) -> None:
         client = boto3.client("s3", region_name="us-east-1")
         client.create_bucket(Bucket="backups-bucket")
         for day in ("2026-09-13", "2026-09-20", "2026-09-27", "2026-10-04", "2026-10-11"):
-            client.put_object(Bucket="backups-bucket", Key=f"trade/backups/serving/{day}.sql.gz", Body=b"x")
-        client.put_object(Bucket="backups-bucket", Key="trade/backups/other/2026-01-01.sql.gz", Body=b"x")
-        removed = ops.prune_backups(client, "backups-bucket", "trade/backups/serving/2026-10-11.sql.gz", 2)
+            client.put_object(Bucket="backups-bucket", Key=f"project/backups/serving/{day}.sql.gz", Body=b"x")
+        client.put_object(Bucket="backups-bucket", Key="project/backups/other/2026-01-01.sql.gz", Body=b"x")
+        removed = ops.prune_backups(client, "backups-bucket", "project/backups/serving/2026-10-11.sql.gz", 2)
         assert removed == [
-            "trade/backups/serving/2026-09-27.sql.gz",
-            "trade/backups/serving/2026-09-20.sql.gz",
-            "trade/backups/serving/2026-09-13.sql.gz",
+            "project/backups/serving/2026-09-27.sql.gz",
+            "project/backups/serving/2026-09-20.sql.gz",
+            "project/backups/serving/2026-09-13.sql.gz",
         ]
         kept = [o["Key"] for o in client.list_objects_v2(Bucket="backups-bucket")["Contents"]]
         assert sorted(kept) == [
-            "trade/backups/other/2026-01-01.sql.gz",
-            "trade/backups/serving/2026-10-04.sql.gz",
-            "trade/backups/serving/2026-10-11.sql.gz",
+            "project/backups/other/2026-01-01.sql.gz",
+            "project/backups/serving/2026-10-04.sql.gz",
+            "project/backups/serving/2026-10-11.sql.gz",
         ]
 
 
@@ -231,8 +231,8 @@ def test_partitioning_is_read_back_and_set_once(lake) -> None:
 
 
 def test_repartition_command_names_the_manual_call() -> None:
-    command = ops.repartition_command("comtrade", "C_A_HS", "fact_table", ["refYear"])
-    assert "repartition('fact_table'" in command and "['refYear']" in command
+    command = ops.repartition_command("sales", "orders", "fact_table", ["year"])
+    assert "repartition('fact_table'" in command and "['year']" in command
 
 
 def test_expire_and_cleanup_use_the_injected_clock(lake) -> None:

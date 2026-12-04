@@ -1,8 +1,9 @@
-"""Tests de la fabrique de connecteur DuckLake (``kedro_pipeline.io.ducklake``, PS-06).
+"""Tests de l'emplacement DuckLake et de la fabrique de connecteur (``armature.ducklake``).
 
 Aucune connexion réelle : ``DuckLakeConnector.from_postgres`` est remplacé par
 un enregistreur, ce qui vérifie les arguments transmis (notamment
-``s3_session_token=None`` sans variable d'environnement, C-03).
+``s3_session_token=None`` sans variable d'environnement : les clés S3 permanentes
+n'ont pas de jeton de session).
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from typing import Any, Dict
 
 import pytest
 
-from kedro_pipeline.io.ducklake import (
+from armature.ducklake import (
     DuckLakeLocation,
     build_connector,
     pg_credentials_from_env,
@@ -24,7 +25,7 @@ from kedro_pipeline.io.ducklake import (
 _PG_ENV = {
     "PGHOST": "pg.local",
     "PGPORT": "5432",
-    "PGUSER": "trade",
+    "PGUSER": "app",
     "PGPASSWORD": "secret",
     "PGDATABASE": "defaultdb",
 }
@@ -35,17 +36,17 @@ _S3_ENV = {
 }
 
 _LOCATION = DuckLakeLocation(
-    dbname="comtrade",
-    catalog_alias="comtrade",
-    schema="C_A_HS",
+    dbname="sales",
+    catalog_alias="sales",
+    schema="orders",
     bucket="bucket",
-    data_path="trade/datasets/comtrade",
+    data_path="project/datasets/sales",
 )
 
 
 def test_location_is_frozen_and_builds_data_url() -> None:
     """La localisation est immuable et expose l'URL S3 des données."""
-    assert _LOCATION.data_url == "s3://bucket/trade/datasets/comtrade"
+    assert _LOCATION.data_url == "s3://bucket/project/datasets/sales"
     assert _LOCATION.table == "fact_table"
     with pytest.raises(dataclasses.FrozenInstanceError):
         _LOCATION.schema = "other"  # type: ignore[misc]
@@ -57,7 +58,7 @@ def test_pg_credentials_default_admin_user() -> None:
     assert pg == {
         "host": "pg.local",
         "port": "5432",
-        "user": "trade",
+        "user": "app",
         "password": "secret",
         "admin_dbname": "defaultdb",
         "admin_user": "postgres",
@@ -80,7 +81,7 @@ def test_pg_credentials_missing_variable_is_explicit() -> None:
 
 @pytest.mark.parametrize("token_env", [{}, {"AWS_SESSION_TOKEN": ""}])
 def test_s3_session_token_is_optional(token_env: Dict[str, str]) -> None:
-    """Jeton de session absent ou vide → ``None`` (clés permanentes, C-03)."""
+    """Jeton de session absent ou vide → ``None`` (clés permanentes)."""
     s3 = s3_credentials_from_env({**_S3_ENV, **token_env})
     assert s3["session_token"] is None
     assert s3["endpoint"] == "minio.local"
@@ -130,20 +131,20 @@ def test_build_connector_forwards_arguments(monkeypatch: pytest.MonkeyPatch) -> 
     assert connector is sentinel
     assert calls == [
         {
-            "data_path": "s3://bucket/trade/datasets/comtrade",
-            "dbname": "comtrade",
+            "data_path": "s3://bucket/project/datasets/sales",
+            "dbname": "sales",
             "host": "pg.local",
             "port": "5432",
-            "user": "trade",
+            "user": "app",
             "password": "secret",
             "create_db_if_missing": True,
-            "secret_name": "ducklake_pg_comtrade",
+            "secret_name": "ducklake_pg_sales",
             "read_only": False,
             "admin_dbname": "defaultdb",
             "admin_user": "postgres",
             "admin_password": "secret",
-            "catalog_alias": "comtrade",
-            "schema": "C_A_HS",
+            "catalog_alias": "sales",
+            "schema": "orders",
             "s3_endpoint": "minio.local",
             "s3_access_key_id": "key",
             "s3_secret_access_key": "s3secret",
@@ -151,7 +152,7 @@ def test_build_connector_forwards_arguments(monkeypatch: pytest.MonkeyPatch) -> 
         }
     ]
 
-    # Source de la couche de service : lecture seule, base jamais créée (PS-29.1)
+    # Source d'un catalogue de service : lecture seule, base jamais créée
     build_connector(
         _LOCATION,
         pg_credentials_from_env(_PG_ENV),

@@ -1,11 +1,11 @@
-"""Parallélisme intra-pod : résolution du nombre de processus et carte parallèle.
+"""Parallelism inside a pod: number of worker processes and parallel map.
 
-Les étapes par contexte (synthèse, cohérence) et par millésime (réseau) calculent
-dans des processus ``loky`` ; le processus parent reste le seul écrivain des tables
-et des registres. Les fonctions de ce module n'ont aucune connaissance de la
-méthodologie : elles fixent seulement l'environnement d'exécution des workers
-(un seul fil BLAS par processus, pas de préallocation mémoire JAX) pour que le
-résultat ne dépende ni du nombre de processus ni de l'ordre d'arrivée.
+The steps that compute independent units (one context, one edition of a
+dataset…) run them in ``loky`` worker processes; the parent process stays the
+only writer of the tables and of the registries. The functions of this module
+know nothing of the methodology: they only set the execution environment of the
+workers (one BLAS thread per process, no JAX memory preallocation) so that the
+result depends neither on the number of processes nor on the order of arrival.
 """
 # Importation des modules
 from __future__ import annotations

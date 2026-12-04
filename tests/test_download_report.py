@@ -10,7 +10,7 @@ from typing import Optional
 import pytest
 from statflows.core.reports import DownloadReport, QueryReport
 
-from kedro_pipeline.io import DownloadFailureError, check_download_report
+from armature.steps.downloads import DownloadFailureError, check_download_report
 
 
 def _report(n_ok: int, n_failed: int, error_type: str = "RuntimeError") -> DownloadReport:
@@ -20,7 +20,7 @@ def _report(n_ok: int, n_failed: int, error_type: str = "RuntimeError") -> Downl
         QueryReport(
             identity_key=f"ko-{i}",
             error_type=error_type,
-            error_message="Comtrade API call failed for period 2023: HTTP 403",
+            error_message="Provider API call failed for period 2023: HTTP 403",
         )
         for i in range(n_failed)
     ]

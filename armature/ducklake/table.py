@@ -1,14 +1,8 @@
-"""DuckLake connector factory and table write handle.
+"""Write handle of a DuckLake fact table and write options of the steps.
 
-Single replacement of the connector constructions formerly duplicated in every
-script. :func:`pg_credentials_from_env` and :func:`s3_credentials_from_env` are
-the only places where the execution environment is read for credentials;
-``AWS_SESSION_TOKEN`` is optional, since the permanent Minio keys of the
-``trade-s3-credentials`` secret carry no session token.
-
-It also holds :class:`DuckLakeTable`, the single write handle of the
-computation steps: creation of a schema on first write, upsert by primary key
-afterwards, addition of the columns of a new metric through the native API of
+:class:`DuckLakeTable` is the single write handle of the computation steps:
+creation of a schema on first write, upsert by primary key afterwards, addition
+of the columns of a new metric through the native API of
 ``dt-ducklake-manager`` (never a hand-written ``ALTER TABLE``), transactional
 replacement of a slice of rows, run identifier and commit message on every
 snapshot. The handle either borrows a connection opened by its caller, or —
@@ -18,565 +12,24 @@ credentials are then checked before any connection, with an explicit message
 (``"PGHOST is not set: …"``), so that a catalog can be instantiated without
 secrets.
 
-``dt_ducklake_manager`` is imported lazily inside :func:`build_connector` and
-:class:`DuckLakeTable`, so this module stays importable without it (only the
-DuckLake write path requires the dependency).
+``dt_ducklake_manager`` and ``statflows`` are imported lazily, so this module
+stays importable without them (only the DuckLake write path requires them).
 """
 # Importation des modules
 # Modules de base
-import functools
 import itertools
 import logging
 import os
 from contextlib import contextmanager
-from dataclasses import dataclass
 from functools import partial
 from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optional, Sequence
 
+# Modules du package
+from armature.ducklake.connector import BorrowedReader, CheckedConnectorFactory, ConnectionReader
+from armature.ducklake.location import DuckLakeLocation
+
 # Initialisation du logger
 logger = logging.getLogger(__name__)
-
-
-# Variables PostgreSQL obligatoires (catalogue DuckLake)
-_PG_REQUIRED = ("PGHOST", "PGPORT", "PGUSER", "PGPASSWORD", "PGDATABASE")
-# Variables S3 obligatoires (stockage des fichiers Parquet)
-_S3_REQUIRED = ("AWS_S3_ENDPOINT", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY")
-# Rôle d'administration par défaut (création de la base du catalogue)
-_DEFAULT_ADMIN_USER = "postgres"
-# Identifiants obligatoires à la connexion : clé du mapping -> variable d'origine
-# (nommée dans le message d'erreur, puisque credentials.yml la lit)
-_PG_CREDENTIALS = {
-    "host": "PGHOST",
-    "port": "PGPORT",
-    "user": "PGUSER",
-    "password": "PGPASSWORD",
-}
-_S3_CREDENTIALS = {
-    "endpoint": "AWS_S3_ENDPOINT",
-    "access_key_id": "AWS_ACCESS_KEY_ID",
-    "secret_access_key": "AWS_SECRET_ACCESS_KEY",
-}
-
-
-# Erreur d'identifiants manquants
-class MissingCredentialsError(ValueError):
-    """Raised when a DuckLake connection is attempted with incomplete credentials."""
-
-
-# Classe décrivant l'emplacement d'un schéma DuckLake
-@dataclass(frozen=True)
-class DuckLakeLocation:
-    """Where a DuckLake schema lives (catalog identity + data path).
-
-    Attributes:
-        dbname: PostgreSQL database holding the catalog metadata (e.g.
-            ``"comtrade"``).
-        catalog_alias: ``ATTACH`` alias of the catalog (e.g. ``"comtrade"``).
-        schema: Schema the connector is positioned on (already sanitised,
-            e.g. ``"C_A_HS"``).
-        bucket: S3 bucket holding the Parquet data files.
-        data_path: S3 prefix of the Parquet data files, under ``bucket``.
-        table: Fact table name.
-
-    Examples:
-        >>> location = DuckLakeLocation(
-        ...     dbname="comtrade", catalog_alias="comtrade", schema="C_A_HS",
-        ...     bucket="my-bucket", data_path="trade/datasets/comtrade",
-        ... )
-        >>> location.data_url
-        's3://my-bucket/trade/datasets/comtrade'
-    """
-
-    dbname: str
-    catalog_alias: str
-    schema: str
-    bucket: str
-    data_path: str
-    table: str = "fact_table"
-
-    # Propriété de l'URL complète des données
-    @property
-    def data_url(self) -> str:
-        """Full S3 URL of the data files (``s3://{bucket}/{data_path}``)."""
-        return f"s3://{self.bucket}/{self.data_path}"
-
-
-# Fonction de lecture d'une variable d'environnement obligatoire
-def _require(environ: Mapping[str, str], name: str) -> str:
-    """Return a mandatory environment variable, with an explicit error if unset.
-
-    Args:
-        environ: Environment mapping.
-        name: Variable name.
-
-    Returns:
-        The variable value.
-
-    Raises:
-        KeyError: If the variable is unset or empty.
-    """
-    value = environ.get(name)
-    if not value:
-        raise KeyError(f"{name} is not set: required to build the DuckLake connector")
-    return value
-
-
-# Fonction de lecture des identifiants PostgreSQL
-def pg_credentials_from_env(
-    environ: Optional[Mapping[str, str]] = None,
-) -> Dict[str, Any]:
-    """Read the PostgreSQL credentials of the DuckLake catalogs from the environment.
-
-    Args:
-        environ: Environment mapping; ``os.environ`` when ``None``.
-
-    Returns:
-        Mapping with keys ``host``, ``port``, ``user``, ``password``,
-        ``admin_dbname``, ``admin_user`` (``PGADMINUSER``, ``"postgres"`` by
-        default) and ``admin_password``.
-
-    Raises:
-        KeyError: If one of ``PGHOST``, ``PGPORT``, ``PGUSER``, ``PGPASSWORD``,
-            ``PGDATABASE`` is unset.
-
-    Examples:
-        >>> env = {"PGHOST": "h", "PGPORT": "5432", "PGUSER": "u",
-        ...        "PGPASSWORD": "p", "PGDATABASE": "d"}
-        >>> pg_credentials_from_env(env)["admin_user"]
-        'postgres'
-    """
-    # Environnement par défaut : celui du processus
-    env = os.environ if environ is None else environ
-    # Vérification des variables obligatoires
-    values = {name: _require(env, name) for name in _PG_REQUIRED}
-    return {
-        "host": values["PGHOST"],
-        "port": values["PGPORT"],
-        "user": values["PGUSER"],
-        "password": values["PGPASSWORD"],
-        "admin_dbname": values["PGDATABASE"],
-        "admin_user": env.get("PGADMINUSER") or _DEFAULT_ADMIN_USER,
-        "admin_password": values["PGPASSWORD"],
-    }
-
-
-# Fonction de lecture des identifiants S3
-def s3_credentials_from_env(
-    environ: Optional[Mapping[str, str]] = None,
-) -> Dict[str, Any]:
-    """Read the S3 credentials from the environment.
-
-    ``AWS_SESSION_TOKEN`` is optional: permanent keys carry no session token
-    (C-03), so an unset or empty value yields ``None``.
-
-    Args:
-        environ: Environment mapping; ``os.environ`` when ``None``.
-
-    Returns:
-        Mapping with keys ``endpoint``, ``access_key_id``,
-        ``secret_access_key`` and ``session_token`` (possibly ``None``).
-
-    Raises:
-        KeyError: If one of ``AWS_S3_ENDPOINT``, ``AWS_ACCESS_KEY_ID``,
-            ``AWS_SECRET_ACCESS_KEY`` is unset.
-
-    Examples:
-        >>> env = {"AWS_S3_ENDPOINT": "e", "AWS_ACCESS_KEY_ID": "k",
-        ...        "AWS_SECRET_ACCESS_KEY": "s"}
-        >>> s3_credentials_from_env(env)["session_token"] is None
-        True
-    """
-    # Environnement par défaut : celui du processus
-    env = os.environ if environ is None else environ
-    # Vérification des variables obligatoires
-    values = {name: _require(env, name) for name in _S3_REQUIRED}
-    return {
-        "endpoint": values["AWS_S3_ENDPOINT"],
-        "access_key_id": values["AWS_ACCESS_KEY_ID"],
-        "secret_access_key": values["AWS_SECRET_ACCESS_KEY"],
-        # Jeton de session optionnel (clés permanentes Minio)
-        "session_token": env.get("AWS_SESSION_TOKEN") or None,
-    }
-
-
-# Lecteur de connexion ouvrant sa propre connexion à chaque usage
-class ConnectionReader:
-    """Picklable reader opening, then closing, its own DuckLake connection.
-
-    Worker processes cannot share a DuckDB connection: each task enters the
-    reader to get a connection of its own. The reader holds a *factory* of
-    unconnected connectors (never a connection), so it can be sent to a process.
-
-    Attributes:
-        connector_factory: Picklable callable returning an unconnected connector
-            (an object whose ``connect()`` returns the connection).
-        setup_statements: SQL statements run on each new connection (session
-            macros).
-
-    Examples:
-        >>> class _Conn:
-        ...     def execute(self, sql): pass
-        ...     def close(self): pass
-        >>> class _Connector:
-        ...     def connect(self): return _Conn()
-        >>> with ConnectionReader(_Connector) as conn:
-        ...     conn.execute("SELECT 1")
-    """
-
-    def __init__(
-        self, connector_factory: Callable[[], Any], setup_statements: Sequence[str] = ()
-    ) -> None:
-        self.connector_factory = connector_factory
-        self.setup_statements = tuple(setup_statements)
-        self._connection: Any = None
-
-    def __call__(self) -> "ConnectionReader":
-        """Return a fresh, unopened reader sharing the same factory."""
-        return ConnectionReader(self.connector_factory, self.setup_statements)
-
-    def __enter__(self) -> Any:
-        self._connection = self.connector_factory().connect()
-        try:
-            for statement in self.setup_statements:
-                self._connection.execute(statement)
-        except Exception:
-            self._connection.close()
-            raise
-        return self._connection
-
-    def __exit__(self, *exc: Any) -> None:
-        if self._connection is not None:
-            self._connection.close()
-            self._connection = None
-
-    def __getstate__(self) -> Dict[str, Any]:
-        return {"connector_factory": self.connector_factory,
-                "setup_statements": self.setup_statements, "_connection": None}
-
-
-# Lecteur d'une connexion déjà ouverte (exécution dans le processus appelant)
-class BorrowedReader:
-    """Reader lending an already open connection, which it never closes.
-
-    Only usable in the calling process (a connection cannot be pickled).
-
-    Attributes:
-        connection: Open connection of the caller.
-
-    Examples:
-        >>> with BorrowedReader("conn") as conn:
-        ...     conn
-        'conn'
-    """
-
-    def __init__(self, connection: Any) -> None:
-        self.connection = connection
-
-    def __call__(self) -> "BorrowedReader":
-        """Return the reader itself."""
-        return self
-
-    def __enter__(self) -> Any:
-        return self.connection
-
-    def __exit__(self, *exc: Any) -> None:
-        return None
-
-    def __getstate__(self) -> Dict[str, Any]:
-        raise TypeError(
-            "A borrowed connection cannot be sent to another process: "
-            "give a ConnectionReader (connector factory) when n_jobs > 1."
-        )
-
-
-# Fonction de construction du connecteur DuckLake
-def build_connector(
-    location: DuckLakeLocation,
-    pg: Mapping[str, Any],
-    s3: Mapping[str, Any],
-    *,
-    create_db_if_missing: bool = True,
-    read_only: bool = False,
-) -> Any:
-    """Build (never connect) the DuckLake connector of a schema.
-
-    The PostgreSQL credential secret is named after the catalog alias
-    (``ducklake_pg_<alias>``), so several catalogs can be attached to the same
-    DuckDB session without overwriting each other's secret (PS-29.1).
-
-    Args:
-        location: Catalog identity and data path of the schema.
-        pg: PostgreSQL credentials, as returned by
-            :func:`pg_credentials_from_env`.
-        s3: S3 credentials, as returned by :func:`s3_credentials_from_env`.
-        create_db_if_missing: Whether the catalog database is created when
-            absent.
-        read_only: Whether the catalog is attached ``READ_ONLY`` (source
-            catalogs of the serving layer).
-
-    Returns:
-        An unconnected ``dt_ducklake_manager.DuckLakeConnector``.
-
-    Raises:
-        ImportError: If ``dt-ducklake-manager`` is not installed.
-
-    Examples:
-        >>> connector = build_connector(
-        ...     location, pg_credentials_from_env(), s3_credentials_from_env()
-        ... )  # doctest: +SKIP
-    """
-    # Import paresseux : le reste du paquet s'importe sans dt-ducklake-manager
-    try:
-        from dt_ducklake_manager import DuckLakeConnector
-    except ImportError as exc:
-        raise ImportError(
-            "dt-ducklake-manager is required to build a DuckLake connector"
-        ) from exc
-
-    return DuckLakeConnector.from_postgres(
-        data_path=location.data_url,
-        dbname=location.dbname,
-        host=pg["host"],
-        port=pg["port"],
-        user=pg["user"],
-        password=pg["password"],
-        create_db_if_missing=create_db_if_missing,
-        # Secret propre au catalogue : plusieurs ATTACH sur une même session
-        secret_name=f"ducklake_pg_{location.catalog_alias}",
-        read_only=read_only,
-        admin_dbname=pg["admin_dbname"],
-        admin_user=pg["admin_user"],
-        admin_password=pg["admin_password"],
-        catalog_alias=location.catalog_alias,
-        schema=location.schema,
-        s3_endpoint=s3["endpoint"],
-        s3_access_key_id=s3["access_key_id"],
-        s3_secret_access_key=s3["secret_access_key"],
-        s3_session_token=s3["session_token"],
-    )
-
-
-# Fonction de vérification des identifiants avant connexion
-def require_credentials(
-    pg: Optional[Mapping[str, Any]],
-    s3: Optional[Mapping[str, Any]],
-    *,
-    what: str = "the DuckLake catalog",
-) -> None:
-    """Check that the credentials needed by a DuckLake connection are set.
-
-    The Kedro credentials resolve unset environment variables to empty values,
-    so that a catalog can be built without secrets: the error is raised here,
-    at the first real operation, naming the missing variable.
-
-    Args:
-        pg: PostgreSQL credentials (``host``, ``port``, ``user``, ``password``…).
-        s3: S3 credentials (``endpoint``, ``access_key_id``, ``secret_access_key``…).
-        what: Description of the target, used in the message.
-
-    Raises:
-        MissingCredentialsError: If a mandatory value is missing or empty; the
-            message starts with the variable name (``"PGHOST is not set: …"``).
-
-    Examples:
-        >>> require_credentials(  # doctest: +ELLIPSIS
-        ...     {"host": "", "port": "5432", "user": "u", "password": "p"}, {}
-        ... )
-        Traceback (most recent call last):
-        ...
-        kedro_pipeline.io.ducklake.MissingCredentialsError: PGHOST is not set: ...
-    """
-    for mapping, names, kind in ((pg, _PG_CREDENTIALS, "PostgreSQL"), (s3, _S3_CREDENTIALS, "S3")):
-        for key, variable in names.items():
-            if not (mapping or {}).get(key):
-                raise MissingCredentialsError(
-                    f"{variable} is not set: {kind} credential '{key}' is required to "
-                    f"connect to {what} (environment variable read by credentials.yml)"
-                )
-
-
-# Fabrique de connecteur précédée de la vérification des identifiants
-class CheckedConnectorFactory:
-    """Connector factory that checks the credentials before building the connector.
-
-    Picklable (it holds only the wrapped factory), so it can travel with a
-    handle sent to a worker process.
-
-    Args:
-        factory: Wrapped factory, :func:`build_connector` by default.
-
-    Examples:
-        >>> CheckedConnectorFactory()(location, {}, {})  # doctest: +SKIP
-        Traceback (most recent call last):
-        ...
-        MissingCredentialsError: PGHOST is not set: ...
-    """
-
-    def __init__(self, factory: Optional[Callable[..., Any]] = None) -> None:
-        self.factory = factory
-
-    def __call__(
-        self,
-        location: DuckLakeLocation,
-        pg: Optional[Mapping[str, Any]],
-        s3: Optional[Mapping[str, Any]],
-        **kwargs: Any,
-    ) -> Any:
-        """Check the credentials, then build the connector (never connected)."""
-        require_credentials(pg, s3, what=f"the DuckLake catalog '{location.catalog_alias}'")
-        return (self.factory or build_connector)(location, pg, s3, **kwargs)
-
-
-# Classe de connecteur à métadonnées SQLite locales (construite une seule fois)
-@functools.lru_cache(maxsize=None)
-def _sqlite_connector_class(base: type) -> type:
-    """Return a ``DuckLakeConnector`` subclass suited to a local SQLite catalog.
-
-    Two adjustments to the library connector:
-
-    * the parent directories are created from the real file path: the library
-      derives them from the ``sqlite:<path>`` attach target, which is not a
-      valid directory name on Windows;
-    * the SQLite metadata are attached with a write-ahead journal and a lock
-      timeout, so that a reader connection (a worker, a read-only source
-      catalog) waits for a writer of the same process instead of failing.
-
-    Args:
-        base: The ``DuckLakeConnector`` class (imported lazily by the caller).
-
-    Returns:
-        The subclass.
-    """
-
-    class SqliteFileConnector(base):  # type: ignore[misc, valid-type]
-        """``DuckLakeConnector`` on a local SQLite metadata file."""
-
-        # Chemin réel du fichier de métadonnées (sans le préfixe du backend)
-        @property
-        def metadata_file(self) -> str:
-            return self.catalog_path.split(":", 1)[1]
-
-        def _ensure_paths_exist(self) -> None:
-            os.makedirs(os.path.dirname(self.metadata_file), exist_ok=True)
-            os.makedirs(self.data_path, exist_ok=True)
-
-        def _build_attach_sql(self) -> str:
-            sql = super()._build_attach_sql()
-            # Journal WAL (écriture seulement) et attente des verrous SQLite
-            extra = ["META_BUSY_TIMEOUT 60000"]
-            if not self.read_only:
-                extra.insert(0, "META_JOURNAL_MODE 'WAL'")
-            return f"{sql[:-1]}, {', '.join(extra)})"
-
-    return SqliteFileConnector
-
-
-# Fabrique de connecteurs vers des catalogues DuckLake locaux (fichiers)
-class FileConnectorFactory:
-    """Connector factory targeting local file catalogs instead of PostgreSQL + S3.
-
-    One catalog per database name: the metadata live in
-    ``<root>/<dbname>.sqlite`` (SQLite backend, which several connections of
-    one process — or several worker processes — can attach at the same time,
-    unlike a ``.ducklake`` DuckDB file locked by its first user) and the
-    Parquet files under ``<root>/<dbname>_data/``. The bucket and the data path
-    of the location are ignored: every table of a catalog shares its data
-    directory, as on S3. Same call signature as :func:`build_connector`, and
-    picklable (it holds a path only), so a handle built with it can travel to a
-    worker process.
-
-    Args:
-        root: Directory holding the catalogs (created on first connection).
-
-    Examples:
-        >>> factory = FileConnectorFactory("/tmp/catalogs")
-        >>> location = DuckLakeLocation(dbname="comtrade", catalog_alias="comtrade",
-        ...     schema="C_A_HS", bucket="b", data_path="trade/datasets/comtrade")
-        >>> factory.paths(location)  # doctest: +SKIP
-        ('/tmp/catalogs/comtrade.sqlite', '/tmp/catalogs/comtrade_data/')
-    """
-
-    def __init__(self, root: Any) -> None:
-        self.root = str(root)
-
-    # Chemins du catalogue et des données d'un emplacement
-    def paths(self, location: DuckLakeLocation) -> tuple:
-        """Return ``(metadata file, data directory)`` of the catalog of ``location``."""
-        from pathlib import Path
-
-        root = Path(self.root)
-        return (root / f"{location.dbname}.sqlite").as_posix(), (root / f"{location.dbname}_data").as_posix() + "/"
-
-    def __call__(
-        self,
-        location: DuckLakeLocation,
-        pg: Optional[Mapping[str, Any]] = None,
-        s3: Optional[Mapping[str, Any]] = None,
-        *,
-        create_db_if_missing: bool = True,
-        read_only: bool = False,
-    ) -> Any:
-        """Build (never connect) the file connector of ``location``.
-
-        Args:
-            location: Catalog identity and schema.
-            pg: Ignored (no PostgreSQL server).
-            s3: Ignored (no object storage).
-            create_db_if_missing: Ignored: a file catalog is created on attach.
-            read_only: Whether the catalog is attached ``READ_ONLY``.
-
-        Returns:
-            An unconnected ``dt_ducklake_manager.DuckLakeConnector``.
-
-        Raises:
-            ImportError: If ``dt-ducklake-manager`` is not installed.
-        """
-        try:
-            from dt_ducklake_manager import DuckLakeConnector
-        except ImportError as exc:
-            raise ImportError(
-                "dt-ducklake-manager is required to build a DuckLake connector"
-            ) from exc
-
-        catalog_path, data_path = self.paths(location)
-        return _sqlite_connector_class(DuckLakeConnector)(
-            catalog_path=f"sqlite:{catalog_path}",
-            data_path=data_path,
-            catalog_type="sqlite",
-            catalog_alias=location.catalog_alias,
-            schema=location.schema,
-            read_only=read_only,
-        )
-
-    def __eq__(self, other: Any) -> bool:
-        return isinstance(other, FileConnectorFactory) and other.root == self.root
-
-    def __hash__(self) -> int:
-        return hash((FileConnectorFactory, self.root))
-
-
-# Fonction de choix de la fabrique de connecteurs d'après les identifiants
-def connector_factory_for(credentials: Optional[Mapping[str, Any]]) -> Callable[..., Any]:
-    """Choose the connector factory of a ``ducklake`` credentials entry.
-
-    A ``file_root`` key (local and test environments) selects local file
-    catalogs under that directory; otherwise the catalogs are PostgreSQL +
-    S3, with the credentials checked before the first connection.
-
-    Args:
-        credentials: ``ducklake`` entry of ``credentials.yml``, or ``None``.
-
-    Returns:
-        A connector factory with the signature of :func:`build_connector`.
-
-    Examples:
-        >>> isinstance(connector_factory_for({"file_root": "/tmp/x"}), FileConnectorFactory)
-        True
-        >>> isinstance(connector_factory_for(None), CheckedConnectorFactory)
-        True
-    """
-    root = (credentials or {}).get("file_root")
-    return FileConnectorFactory(root) if root else CheckedConnectorFactory()
 
 
 # Fonction de lecture de l'identifiant d'exécution Argo
@@ -651,15 +104,15 @@ class DuckLakeTable:
             :func:`require_credentials` (a file-catalog factory in tests).
 
     Examples:
-        >>> table = DuckLakeTable(conn, "vulnerabilities", "indicators")  # doctest: +SKIP
-        >>> table.upsert(df, ["reporter", "product"], run_id="wf-1",
-        ...              commit_message="compute_x FR")  # doctest: +SKIP
+        >>> table = DuckLakeTable(conn, "sales", "orders")  # doctest: +SKIP
+        >>> table.upsert(df, ["region", "item"], run_id="wf-1",
+        ...              commit_message="compute_x north")  # doctest: +SKIP
         True
         >>> lazy = DuckLakeTable.lazy(DuckLakeLocation(
-        ...     dbname="comtrade", catalog_alias="comtrade", schema="C_A_HS",
-        ...     bucket="b", data_path="trade/datasets/comtrade"), pg={}, s3={})
+        ...     dbname="sales", catalog_alias="sales", schema="orders",
+        ...     bucket="b", data_path="project/datasets/sales"), pg={}, s3={})
         >>> lazy.qualified_name, lazy.conn is None
-        ('"comtrade"."C_A_HS"."fact_table"', True)
+        ('"sales"."orders"."fact_table"', True)
     """
 
     def __init__(
@@ -865,7 +318,7 @@ class DuckLakeTable:
 
         Examples:
             >>> table.query(  # doctest: +SKIP
-            ...     f'SELECT * FROM {table.qualified_name} WHERE "refYear" = ?', [2020]
+            ...     f'SELECT * FROM {table.qualified_name} WHERE "year" = ?', [2020]
             ... )
         """
         with self._session(conn) as session:
@@ -1080,7 +533,7 @@ class DuckLakeTable:
 
         with self._session(conn) as conn:
             # Lots non vides, parcourus paresseusement : un appelant qui produit ses
-            # lots par tranches (une année BACI) garde une mémoire bornée à un lot
+            # lots par tranches (une année de données) garde une mémoire bornée à un lot
             non_empty = (frame for frame in frames if len(frame) > 0)
             created = False
             # Table absente : création par le premier lot non vide, rien à supprimer
@@ -1248,13 +701,14 @@ def compute_write_options(
     commit_message: str,
     environ: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, Any]:
-    """Build the ``write_dataframe`` options shared by the computation steps (PD-11).
+    """Build the ``write_dataframe`` options shared by the computation steps.
 
-    The computation steps (partner and network vulnerabilities, BACI, synthesis,
-    coherence) add the columns of a new metric on the fly and leave the
-    compaction to a planned maintenance pass. Every write carries the Argo
-    workflow id and an explicit message: they appear on the DuckLake snapshot,
-    which ties a write back to its execution.
+    The computation steps add the columns of a new metric on the fly (a metric
+    added to the configuration becomes a new column without any migration) and
+    leave the compaction to a planned maintenance pass, so that a write never
+    pays for a rewrite of the table. Every write carries the Argo workflow id
+    and an explicit message: they appear on the DuckLake snapshot, which ties a
+    write back to its execution.
 
     Args:
         commit_message: Message recorded on the snapshot, ``"<script> <unit>"``.
@@ -1266,7 +720,7 @@ def compute_write_options(
         (``WORKFLOW_ID`` when defined, else ``None``) and ``commit_message``.
 
     Examples:
-        >>> options = compute_write_options("compute_x C_A_HS", {"WORKFLOW_ID": "wf-1"})
+        >>> options = compute_write_options("compute_x orders", {"WORKFLOW_ID": "wf-1"})
         >>> options["run_id"], options["update_options"]["allow_new_columns"]
         ('wf-1', True)
         >>> compute_write_options("compute_x", {})["run_id"] is None
@@ -1288,7 +742,7 @@ def download_buffering_options(
     shard_key: Optional[Callable[[Any], str]] = None,
     environ: Optional[Mapping[str, str]] = None,
 ) -> Dict[str, Any]:
-    """Translate ``DOWNLOADS.<DATAFLOW>.BUFFERING`` into ``download_updates`` arguments (PS-27).
+    """Translate ``DOWNLOADS.<DATAFLOW>.BUFFERING`` into ``download_updates`` arguments.
 
     Without a ``BUFFERING`` block, the result reproduces the unbuffered historical
     behaviour of ``statflows`` (registry rewritten and DuckLake written after every
@@ -1299,7 +753,8 @@ def download_buffering_options(
         buffering: ``BUFFERING`` mapping of the dataflow configuration (``None`` or
             empty for the historical behaviour).
         shard_key: Callable ``query -> fragment name`` used when ``SHARD_REGISTRY``
-            is true (reporter for Eurostat, year for Comtrade).
+            is true; the key is chosen by the caller for its source (one fragment
+            per value of the dimension the queries are split on).
         environ: Environment mapping; ``os.environ`` when ``None``.
 
     Returns:
@@ -1315,7 +770,7 @@ def download_buffering_options(
     Examples:
         >>> options = download_buffering_options(
         ...     {"REGISTRY_FLUSH_EVERY": 500, "SHARD_REGISTRY": True},
-        ...     shard_key=lambda query: "FR",
+        ...     shard_key=lambda query: "north",
         ...     environ={},
         ... )
         >>> options["registry_flush_every"], options["registry_shard_key"] is not None

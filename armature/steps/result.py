@@ -1,14 +1,14 @@
 """Outcome of a pipeline step and the run contract shared by scripts and Kedro nodes.
 
-Every step function of :mod:`kedro_pipeline.steps` returns a :class:`StepResult`:
+Every step function of a pipeline returns a :class:`StepResult`:
 the units planned and succeeded, the failed units (each failure isolated: one
 unit never stops the others), the metrics and artifacts logged while the step
 ran, and the exception to raise once everything was persisted and reported. It
 is the single input of the run report, built the same way by the scripts and by
 the Kedro nodes.
 
-Some steps open one tracked run per unit of work (one per pass of the partner
-metrics, one per HS vintage of BACI and of the network metrics): they receive a
+Some steps open one tracked run per unit of work (one per pass, one per
+edition of a dataset…): they receive a
 :class:`UnitRuns` factory instead of a single tracker. The scripts give a factory
 opening one MLflow run per unit; :func:`shared_runs` keeps every unit in the
 caller's run.
@@ -38,9 +38,9 @@ class StepResult:
     """Outcome of one pipeline step, consumed by the run report and the callers.
 
     Args:
-        step: Step name; selects the layout of the run report (``"download"``,
-            ``"baci"``, ``"partners"``, ``"network"``, ``"synthesis"``,
-            ``"coherence"``, ``"serving"``, ``"reference"``, ``"coverage"``).
+        step: Step name; selects the layout of the run report among the
+            sections the project registered (``"download"``, ``"serving"``,
+            ``"maintenance"``…).
         n_units_planned: Units of work planned by this execution.
         n_units_succeeded: Units computed and written.
         failures: Failed unit -> message (truncated). A non-empty mapping makes
@@ -151,8 +151,8 @@ def failure_message(exc: BaseException) -> str:
         The truncated message.
 
     Examples:
-        >>> failure_message(ValueError("gravité impossible"))
-        'ValueError: gravité impossible'
+        >>> failure_message(ValueError("estimation did not converge"))
+        'ValueError: estimation did not converge'
     """
     return f"{type(exc).__name__}: {exc}"[:MAX_FAILURE_CHARS]
 
@@ -177,8 +177,8 @@ def capturing(tracker: Optional[RunTracker]) -> CapturingTracker:
 class StepProgress(Protocol):
     """Object whose ``step`` attribute names the last stage reached by a step.
 
-    The run report of a failure names that stage. ``scripts._run_report.RunScope``
-    satisfies this protocol.
+    The run report of a failure names that stage. Any object with a writable
+    ``step`` attribute satisfies this protocol (a run scope of the caller).
     """
 
     step: Optional[str]
@@ -190,7 +190,7 @@ def mark(progress: Optional[StepProgress], stage: str) -> None:
 
     Args:
         progress: Progress holder, or ``None``.
-        stage: Stage name (``"redressement BACI"``…).
+        stage: Stage name (``"estimation"``…).
 
     Examples:
         >>> mark(None, "x")
@@ -218,7 +218,7 @@ class UnitRun:
 
 # Protocole de fabrique des runs d'unités
 class UnitRuns(Protocol):
-    """Factory of the tracked run of one unit (pass, vintage).
+    """Factory of the tracked run of one unit (pass, edition…).
 
     Called with the unit label and the tags of the run, it returns a context
     manager yielding a :class:`UnitRun`. An exception raised inside the block
@@ -242,7 +242,7 @@ def shared_runs(tracker: Optional[RunTracker] = None) -> UnitRuns:
 
     Examples:
         >>> runs = shared_runs()
-        >>> with runs("HS2017", {"vintage": "HS2017"}) as run:
+        >>> with runs("E2017", {"edition": "E2017"}) as run:
         ...     run.publish(StepResult("x"))
     """
     target = NULL_TRACKER if tracker is None else tracker

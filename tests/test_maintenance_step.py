@@ -1,6 +1,6 @@
-"""Tests de l'étape ``run_maintenance`` (K-14) sur un catalogue DuckLake fichier temporaire.
+"""Tests de l'étape ``run_maintenance`` sur un catalogue DuckLake fichier temporaire.
 
-Les opérations de bas niveau sont couvertes par ``tests/test_io_maintenance.py`` ; on vérifie ici
+Les opérations de bas niveau sont couvertes par ``test_ducklake_maintenance.py`` ; on vérifie ici
 l'enchaînement : tables récentes seulement, ordre des opérations, règle de réécriture, mesures,
 alertes, partitionnement idempotent, sauvegarde non fatale, échec d'un catalogue.
 """
@@ -13,8 +13,8 @@ from typing import Any, Dict
 
 import pytest
 
-from kedro_pipeline.io import maintenance as ops
-from kedro_pipeline.steps import maintenance as step
+from armature.ducklake import maintenance as ops
+from armature.steps import maintenance as step
 from armature.tracking import CapturingTracker
 
 ALIAS = "db"
@@ -78,7 +78,7 @@ def _params(now: datetime, *, weekly: bool = False, **overrides: Any) -> Dict[st
         "PARTITIONS": {},
         "BACKUP": {
             "ENABLED": True, "WEEKLY_DAY": weekday if weekly else (weekday + 3) % 7,
-            "PATH_TEMPLATE": "trade/backups/{dbname}/{date}.sql.gz", "RETENTION": 2,
+            "PATH_TEMPLATE": "project/backups/{dbname}/{date}.sql.gz", "RETENTION": 2,
         },
     }
     params.update(overrides)
@@ -314,7 +314,7 @@ def test_weekly_day_vacuums_and_backs_up(lake, postgres) -> None:
     assert postgres["vacuum"] == [ALIAS]
     (dbname, bucket, key, client), = postgres["backup"]
     assert (dbname, bucket, client) == (ALIAS, "bucket", "client")
-    assert key == f"trade/backups/{ALIAS}/{now.strftime('%Y-%m-%d')}.sql.gz"
+    assert key == f"project/backups/{ALIAS}/{now.strftime('%Y-%m-%d')}.sql.gz"
     assert postgres["prune"] == [(key, 2)]
     assert result.metrics["ducklake/backups_done"] == 1 and result.metrics["ducklake/backups_failed"] == 0
     assert result.tags == {}

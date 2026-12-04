@@ -7,8 +7,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Mapping, Optional
 
 # Modules du package
-from kedro_pipeline.io.freshness import FreshnessRegistry
-from kedro_pipeline.io.tracking import (
+from armature.freshness import FreshnessRegistry
+from armature.tracking.publish import (
     CONTEXT_KEY,
     DEFAULT_STALE_DESCRIPTION,
     active_run_id,
@@ -16,7 +16,7 @@ from kedro_pipeline.io.tracking import (
 )
 from kedro_pipeline.pipelines._common import finish_step, node_reporting
 from kedro_pipeline.reporting.figures import SECTIONS
-from kedro_pipeline.steps.maintenance import run_maintenance
+from armature.steps.maintenance import run_maintenance
 
 # Métrique du nombre de runs orphelins clos par la maintenance
 STALE_RUNS_METRIC = "mlflow/stale_runs_closed"

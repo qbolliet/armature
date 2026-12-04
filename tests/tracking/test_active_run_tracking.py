@@ -1,4 +1,7 @@
-"""Suivi dans le run actif ouvert par kedro-mlflow : tracker, datasets de suivi, runs orphelins.
+"""Suivi dans le run actif ouvert par kedro-mlflow : datasets de suivi des nœuds, hook gardé.
+
+Le tracker du run actif et la fermeture des runs orphelins sont couverts par les
+tests du socle (``tests/armature/test_run_tracking.py``).
 
 Chaque test ouvre ses runs dans un magasin MLflow ``file:`` temporaire (fixture
 ``mlflow_uri``) ; aucun ne doit lever pour une raison de suivi.
@@ -6,8 +9,6 @@ Chaque test ouvre ses runs dans un magasin MLflow ``file:`` temporaire (fixture
 
 from __future__ import annotations
 
-import logging
-from datetime import timedelta
 from pathlib import Path
 
 import pandas as pd
@@ -16,13 +17,7 @@ import pytest
 mlflow = pytest.importorskip("mlflow")
 
 from kedro_pipeline.io.mlflow_datasets import MlflowRunMetricsDataset, MlflowTablesDataset  # noqa: E402
-from kedro_pipeline.io.tracking import (  # noqa: E402
-    DESCRIPTION_TAG,
-    active_run_id,
-    build_tracker,
-    close_stale_runs,
-)
-from armature.tracking import NULL_TRACKER, ActiveRunTracker  # noqa: E402
+from armature.tracking import ActiveRunTracker  # noqa: E402
 
 
 @pytest.fixture
@@ -33,47 +28,6 @@ def client(mlflow_uri: str):
     yield mlflow.tracking.MlflowClient(mlflow_uri)
     while mlflow.active_run():
         mlflow.end_run()
-
-
-# ── ActiveRunTracker ───────────────────────────────────────────────────────
-
-
-def test_active_run_tracker_is_a_no_op_without_active_run(client) -> None:
-    tracker = ActiveRunTracker()
-    tracker.log_metrics({"a": 1.0})
-    tracker.set_tags({"health": "ok"})
-    tracker.log_table(pd.DataFrame({"a": [1]}), "t/x.csv")
-    assert active_run_id() is None
-    assert build_tracker() is NULL_TRACKER
-
-
-def test_active_run_tracker_writes_into_the_active_run(client) -> None:
-    with mlflow.start_run() as run:
-        tracker = build_tracker()
-        assert isinstance(tracker, ActiveRunTracker)
-        tracker.log_metrics({"output/rows": 3.0, "nan": float("nan")}, step=2020)
-        tracker.set_tags({"health": "ok"})
-        tracker.log_params({"vintage": "HS2017"})
-        tracker.log_text("# rapport", "report/summary.md")
-        tracker.log_dict({"a": 1}, "gravity/coefficients.json")
-        tracker.log_table(pd.DataFrame({"a": [1]}), "tables/x.csv")
-        build_tracker(log_tables=False).log_table(pd.DataFrame({"a": [1]}), "tables/y.csv")
-    data = client.get_run(run.info.run_id).data
-    assert data.metrics == {"output/rows": 3.0}
-    assert [m.step for m in client.get_metric_history(run.info.run_id, "output/rows")] == [2020]
-    assert data.tags["health"] == "ok" and data.params["vintage"] == "HS2017"
-    files = {a.path for folder in ("report", "gravity", "tables") for a in client.list_artifacts(run.info.run_id, folder)}
-    assert files == {"report/summary.md", "gravity/coefficients.json", "tables/x.csv"}
-
-
-def test_a_rejected_write_is_only_a_warning(client, caplog) -> None:
-    with mlflow.start_run():
-        tracker = ActiveRunTracker()
-        tracker.log_params({"p": "1"})
-        with caplog.at_level(logging.WARNING):
-            # MLflow refuse de changer la valeur d'un paramètre déjà journalisé
-            tracker.log_params({"p": "2"})
-    assert "log_params failed" in caplog.text
 
 
 # ── Datasets de suivi des nœuds ────────────────────────────────────────────
@@ -113,34 +67,6 @@ def test_tables_dataset_writes_csv_artifacts_at_their_paths(client) -> None:
     paths = {a.path for a in client.list_artifacts(run.info.run_id, "download")}
     paths |= {a.path for a in client.list_artifacts(run.info.run_id, "HS2017/output")}
     assert paths == {"download/queries.csv", "HS2017/output/rows_by_year.csv"}
-
-
-# ── Runs orphelins ─────────────────────────────────────────────────────────
-
-
-def test_close_stale_runs_closes_the_running_runs_of_the_workflow_only(client) -> None:
-    experiment = client.get_experiment_by_name("trade-test").experiment_id
-    stale = client.create_run(experiment, tags={"workflow_id": "wf-1", "node": "process_baci_hs2017"})
-    other = client.create_run(experiment, tags={"workflow_id": "wf-2", "node": "publish_serving"})
-    own = client.create_run(experiment, tags={"workflow_id": "wf-1", "node": "maintain_ducklake"})
-
-    closed = close_stale_runs(
-        "wf-1", ["trade-test", "absent"], timedelta(0), exclude_run_id=own.info.run_id, client=client
-    )
-
-    assert closed == 1
-    run = client.get_run(stale.info.run_id)
-    assert run.info.status == "FAILED" and run.data.tags["health"] == "failed"
-    assert run.data.tags[DESCRIPTION_TAG] == "### ❌ process_baci_hs2017 — échec\ntâche interrompue — voir Argo"
-    assert client.get_run(other.info.run_id).info.status == "RUNNING"
-    assert client.get_run(own.info.run_id).info.status == "RUNNING"
-
-
-def test_close_stale_runs_respects_the_minimum_age_and_never_raises(client) -> None:
-    experiment = client.get_experiment_by_name("trade-test").experiment_id
-    client.create_run(experiment, tags={"workflow_id": "wf-1"})
-    assert close_stale_runs("wf-1", ["trade-test"], timedelta(hours=1), client=client) == 0
-    assert close_stale_runs("wf-1", ["trade-test"], client=object()) == 0
 
 
 # ── Hook kedro-mlflow gardé ────────────────────────────────────────────────
