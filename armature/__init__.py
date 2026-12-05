@@ -11,7 +11,8 @@ its domain:
   recompute;
 - the serving catalog read by the dashboards (:mod:`armature.serving`);
 - generic steps (:mod:`armature.steps`): step results, DuckLake maintenance,
-  failure policy of the downloads;
+  download of a ``statflows`` source from the query planner of a project,
+  publication of the served tables from its SQL fragments;
 - parallelism inside a pod (:mod:`armature.parallel`);
 - run tracking (protocol, trackers, MLflow adapter, run reports and their
   publication) and the methodological lock (code digests deciding when
@@ -24,7 +25,7 @@ its domain:
 
 It never imports a methodology package nor a project: the project hands it its
 own declarations (identity, report sections, lock sources, scope filters of a
-forcing, step of a unit run, catalog expectations, invalidable steps) as
-arguments, and knows no execution frequency: entry points pair free node tags
-with free cron schedules.
+forcing, step of a unit run, catalog expectations, invalidable steps, query
+planners, SQL fragments of the served tables) as arguments, and knows no
+execution frequency: entry points pair free node tags with free cron schedules.
 """

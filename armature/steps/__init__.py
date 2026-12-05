@@ -3,8 +3,14 @@
 :mod:`armature.steps.result` holds the outcome of a step (:class:`StepResult`)
 and the factories of the tracked runs of its units;
 :mod:`armature.steps.maintenance` the maintenance step of the DuckLake
-catalogs; :mod:`armature.steps.downloads` the failure policy and the metrics of
-a ``statflows`` download run.
+catalogs; :mod:`armature.steps.downloads` the download step of a ``statflows``
+source (query planner protocol, incremental download, metrics, failure
+policy); :mod:`armature.steps.serving` the rendering and transactional
+publication of the served tables.
+
+The download and serving steps are imported from their modules and not
+re-exported here, so that importing :mod:`armature.steps` does not import
+``statflows``' download machinery.
 """
 # Importation des éléments d'intérêt du sous-module
 # Résultat d'une étape et runs de ses unités
