@@ -1,0 +1,145 @@
+name: reusable-helm
+
+# Charts Helm d'un projet construit sur armature : dépendances, lint, rendu des préréglages
+# sans cluster, validation des manifestes (schémas Kubernetes et CRD, dont argoproj.io),
+# manifestes rendus en artefact et, sur demande, publication OCI des charts applicatifs.
+on:
+  workflow_call:
+    inputs:
+      charts:
+        description: Charts applicatifs (dépendances, lint, empaquetage), séparés par des espaces
+        type: string
+        required: true
+      lint-charts:
+        description: Charts contrôlés par lint seulement (bibliothèques), séparés par des espaces
+        type: string
+        default: ""
+      presets:
+        description: >-
+          Préréglages rendus, en JSON : [{"name": "...", "chart": "helm/...", "values": ["..."],
+          "set": ["clé=valeur"]}] ; chacun est aussi contrôlé par lint
+        type: string
+        required: true
+      release:
+        description: Nom de release du rendu
+        type: string
+        default: release
+      namespace:
+        description: Namespace du rendu
+        type: string
+        default: default
+      publish:
+        description: Publication OCI des charts applicatifs
+        type: boolean
+        default: false
+      oci-repository:
+        description: Dépôt OCI de publication (ex. oci://ghcr.io/<propriétaire>/charts)
+        type: string
+        default: ""
+      helm-version:
+        description: Version de Helm
+        type: string
+        default: v4.3.1
+      kubeconform-version:
+        description: Version de kubeconform
+        type: string
+        default: v0.7.0
+      crd-schema-location:
+        description: >-
+          Gabarit kubeconform des schémas des CRD ; à épingler sur un commit du catalogue
+          dont les schémas Argo suivent la version du contrôleur déployé
+        type: string
+        default: "https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  charts:
+    runs-on: ubuntu-latest
+    env:
+      CHARTS: ${{ inputs.charts }}
+      LINT_CHARTS: ${{ inputs.lint-charts }}
+      PRESETS: ${{ inputs.presets }}
+      RELEASE: ${{ inputs.release }}
+      NAMESPACE: ${{ inputs.namespace }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ inputs.helm-version }}
+
+      # Dépendances (bibliothèque locale, charts amont). `helm dependency build` exige que
+      # chaque dépôt HTTP cité par un Chart.yaml soit déclaré : ajout sous un nom dérivé de
+      # son URL (les dépôts `file://` et `oci://` n'en ont pas besoin)
+      - name: Dépendances
+        run: |
+          for chart in $CHARTS; do
+            # `|| true` : aucun dépôt HTTP n'est pas une erreur (shell en pipefail)
+            { yq -r '(.dependencies // [])[].repository // ""' "$chart/Chart.yaml" | grep -E '^https?://' || true; } | sort -u |
+              while read -r url; do
+                helm repo add "dep-$(printf '%s' "$url" | sha1sum | cut -c1-12)" "$url" --force-update
+              done
+            helm dependency build "$chart"
+          done
+
+      - name: Lint
+        run: |
+          for chart in $LINT_CHARTS; do
+            helm lint "$chart"
+          done
+          # Options de chaque préréglage : -f <valeurs>… --set <clé=valeur>…
+          jq -c '.[]' <<< "$PRESETS" | while read -r preset; do
+            chart=$(jq -r '.chart' <<< "$preset")
+            mapfile -t options < <(jq -r '((.values // [])[] | "-f", .), ((.set // [])[] | "--set", .)' <<< "$preset")
+            echo "::group::lint $(jq -r '.name' <<< "$preset")"
+            helm lint "$chart" "${options[@]}"
+            echo "::endgroup::"
+          done
+
+      - name: Rendu des préréglages
+        run: |
+          mkdir -p rendered
+          jq -c '.[]' <<< "$PRESETS" | while read -r preset; do
+            name=$(jq -r '.name' <<< "$preset")
+            chart=$(jq -r '.chart' <<< "$preset")
+            mapfile -t options < <(jq -r '((.values // [])[] | "-f", .), ((.set // [])[] | "--set", .)' <<< "$preset")
+            helm template "$RELEASE" "$chart" -n "$NAMESPACE" "${options[@]}" > "rendered/$name.yaml"
+          done
+
+      # Schémas Kubernetes et schémas des CRD (catalogue datreeio, dont argoproj.io)
+      - name: Validation (kubeconform)
+        env:
+          KUBECONFORM_VERSION: ${{ inputs.kubeconform-version }}
+          CRD_SCHEMA_LOCATION: ${{ inputs.crd-schema-location }}
+        run: |
+          curl -sSfL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" | tar xz kubeconform
+          ./kubeconform -strict -summary -output pretty \
+            -schema-location default \
+            -schema-location "$CRD_SCHEMA_LOCATION" \
+            rendered/*.yaml
+
+      # Revue de diff : manifestes rendus en artefact (pas de copie versionnée)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rendered-manifests
+          path: rendered/
+
+      - name: Publication OCI
+        if: inputs.publish
+        env:
+          OCI_REPOSITORY: ${{ inputs.oci-repository }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          test -n "$OCI_REPOSITORY" || { echo "oci-repository requis pour publier" >&2; exit 1; }
+          registry=${OCI_REPOSITORY#oci://}
+          echo "$REGISTRY_TOKEN" | helm registry login "${registry%%/*}" -u "${{ github.actor }}" --password-stdin
+          mkdir -p packages
+          for chart in $CHARTS; do
+            helm package "$chart" -d packages
+          done
+          for package in packages/*.tgz; do
+            helm push "$package" "$OCI_REPOSITORY"
+          done
