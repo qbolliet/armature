@@ -1,53 +1,60 @@
 {{- /*
 WorkflowTemplate du pipeline : un template DAG par point d'entrée, un template conteneur
 générique (un nœud Kedro par pod), une enveloppe sérialisée par mutex et le gestionnaire
-de fin (onExit). Le DAG vient de files/dag-<kedroEnv>.yaml ; les accolades doubles
-échappées sont des expressions Argo, recopiées telles quelles.
+de fin (onExit). Le DAG vient du fichier files/dag-<kedroEnv>.yaml du chart du projet ;
+les accolades doubles échappées sont des expressions Argo, recopiées telles quelles.
+Paramètre : dict "root" (contexte du chart du projet) "values" (ses valeurs) "dag" (texte
+du fichier DAG).
 */ -}}
-{{- $dag := include "trade-pipeline.dag" . | fromYaml -}}
-{{- $tag := include "trade-pipeline.imageTag" . -}}
+{{- define "armature-pipeline.workflowtemplate" -}}
+{{- $root := .root -}}
+{{- $prepared := include "armature-pipeline.prepared" (dict "values" .values "dag" .dag) | fromYaml -}}
+{{- $values := $prepared.values -}}
+{{- $dag := $prepared.dag -}}
+{{- $context := dict "root" $root "values" $values -}}
+{{- $tag := include "armature-pipeline.imageTag" $context -}}
 {{- $kedroTemplate := "kedro" -}}
 {{- $exitTemplate := "exit-handler" -}}
 {{- $taskInputs := list "kedro-node" "experiment" "cpu" "mem" "retries" -}}
 {{- /* Borne du template : la plus longue des durées maximales des points d'entrée */ -}}
 {{- $deadline := 0 -}}
 {{- range $entry := $dag.entryPoints -}}
-{{- $settings := merge (deepCopy (index $.Values.schedules.entryPoints $entry.name | default dict)) $.Values.schedules.defaults -}}
+{{- $settings := merge (deepCopy (index $values.schedules.entryPoints $entry.name | default dict)) $values.schedules.defaults -}}
 {{- $deadline = max $deadline (int $settings.activeDeadlineSeconds) -}}
 {{- end -}}
 apiVersion: argoproj.io/v1alpha1
 kind: WorkflowTemplate
 metadata:
-  name: {{ .Values.workflow.name }}
-  namespace: {{ .Release.Namespace }}
+  name: {{ $values.workflow.name }}
+  namespace: {{ $root.Release.Namespace }}
   labels:
-    {{- include "trade-pipeline.labels" . | nindent 4 }}
+    {{- include "armature-pipeline.labels" $context | nindent 4 }}
   annotations:
-    trade-analysis/kedro-env: {{ .Values.kedroEnv | quote }}
+    {{ $values.labelPrefix }}/kedro-env: {{ $values.kedroEnv | quote }}
 spec:
   # Point d'entrée par défaut ; chaque CronWorkflow impose le sien
   entrypoint: {{ (first $dag.entryPoints).name }}
-  serviceAccountName: {{ .Values.serviceAccount.name }}
+  serviceAccountName: {{ $values.serviceAccount.name }}
   {{- if $dag.exit }}
   # Gestionnaire de fin, quelle que soit l'issue de l'exécution
   onExit: {{ $exitTemplate }}
   {{- end }}
-  {{- with .Values.workflow.runMutex }}
+  {{- with $values.workflow.runMutex }}
   # Une seule exécution à la fois, tous points d'entrée confondus : une cadence lit les
   # sorties de l'autre et écrit dans les mêmes catalogues, elle attend donc sa fin
   synchronization: {mutex: {name: {{ . }}}}
   {{- end }}
   # Borne la plus large des points d'entrée ; chaque CronWorkflow impose la sienne
   activeDeadlineSeconds: {{ $deadline }}
-  ttlStrategy: {secondsAfterSuccess: {{ .Values.workflow.ttlSecondsAfterSuccess }}, secondsAfterFailure: {{ .Values.workflow.ttlSecondsAfterFailure }}}
-  podGC: {strategy: {{ .Values.workflow.podGC }}}
-  parallelism: {{ .Values.workflow.parallelism }}
+  ttlStrategy: {secondsAfterSuccess: {{ $values.workflow.ttlSecondsAfterSuccess }}, secondsAfterFailure: {{ $values.workflow.ttlSecondsAfterFailure }}}
+  podGC: {strategy: {{ $values.workflow.podGC }}}
+  parallelism: {{ $values.workflow.parallelism }}
   arguments:
     parameters:
       # Étiquette de l'image (sha-<SHA court> immuable de préférence)
       - name: image-tag
         value: {{ $tag | quote }}
-      {{- range .Values.workflow.parameters }}
+      {{- range $values.workflow.parameters }}
       - name: {{ .name }}
         value: {{ .value | default "" | toString | quote }}
       {{- end }}
@@ -109,19 +116,19 @@ spec:
               requests: {cpu: "{{ "{{inputs.parameters.cpu}}" }}", memory: "{{ "{{inputs.parameters.mem}}" }}Gi"}
               limits:   {cpu: "{{ "{{inputs.parameters.cpu}}" }}", memory: "{{ "{{inputs.parameters.mem}}" }}Gi"}
       container:
-        image: "{{ .Values.image.repository }}:{{ "{{workflow.parameters.image-tag}}" }}"
-        imagePullPolicy: {{ include "trade-pipeline.pullPolicy" . }}
-        command: {{ toJson .Values.workflow.command }}
+        image: "{{ $values.image.repository }}:{{ "{{workflow.parameters.image-tag}}" }}"
+        imagePullPolicy: {{ include "armature-pipeline.pullPolicy" $context }}
+        command: {{ toJson $values.workflow.command }}
         args:
           - --pipeline={{ $dag.podPipeline }}
-          - --env={{ .Values.kedroEnv }}
+          - --env={{ $values.kedroEnv }}
           - --nodes={{ "{{inputs.parameters.kedro-node}}" }}
-          {{- with .Values.workflow.kedroParams }}
+          {{- with $values.workflow.kedroParams }}
           - --params={{ . }}
           {{- end }}
         env:
           # Environnement Kedro : les tâches du DAG suivent les cibles de cet environnement
-          - {name: KEDRO_ENV, value: {{ .Values.kedroEnv | quote }}}
+          - {name: KEDRO_ENV, value: {{ $values.kedroEnv | quote }}}
           - {name: IMAGE_TAG, value: "{{ "{{workflow.parameters.image-tag}}" }}"}
           - {name: MLFLOW_EXPERIMENT_NAME, value: "{{ "{{inputs.parameters.experiment}}" }}"}
           - {name: WORKFLOW_ID, valueFrom: {fieldRef: {fieldPath: "metadata.labels['workflows.argoproj.io/workflow']"}}}
@@ -130,9 +137,10 @@ spec:
           # Métriques système des runs MLflow (onglet « System metrics »)
           - {name: MLFLOW_ENABLE_SYSTEM_METRICS_LOGGING, value: {{ ternary "true" "false" $dag.systemMetrics.enabled | quote }}}
           - {name: MLFLOW_SYSTEM_METRICS_SAMPLING_INTERVAL, value: {{ $dag.systemMetrics.samplingSeconds | toString | quote }}}
-          {{- include "trade-pipeline.plainEnv" . | indent 10 }}
-          {{- include "trade-pipeline.secretEnv" (dict "root" . "optional" false) | indent 10 }}
-        {{- with include "trade-pipeline.secretEnvFrom" (dict "root" . "optional" false) }}
+          {{- include "armature-pipeline.plainEnv" $context | indent 10 }}
+          {{- include "armature-pipeline.secretEnv" (dict "context" $context "optional" false) | indent 10 }}
+        {{- with include "armature-pipeline.secretEnvFrom" (dict "context" $context "optional" false) }}
         envFrom:
           {{- . | indent 10 }}
         {{- end }}
+{{- end -}}
