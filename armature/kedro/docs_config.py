@@ -3,9 +3,12 @@
 :func:`build_configuration_page` reads the ``parameters_*.yml`` files of a
 configuration folder and renders one Markdown table per root key: dotted key,
 value and the YAML comment written above the key (or, failing that, at the end
-of its line). The page is used by the ``docs-config`` command of the project
-(see :func:`armature.kedro.cli.make_cli`) and is never edited by hand: the comments of the YAML files are its only source, so that the
-reference cannot drift from the configuration.
+of its line). The page is injected into the documentation site by the
+``armature`` mkdocs plugin (see :mod:`armature.docs_site.plugin`) and written by
+the ``docs-config`` command of the project (see
+:func:`armature.kedro.cli.make_cli`); it is never edited by hand: the comments
+of the YAML files are its only source, so that the reference cannot drift from
+the configuration.
 
 The comments are read with ``ruamel.yaml`` (``docs`` extra of the project),
 imported lazily so that the rest of the project does not depend on it.
