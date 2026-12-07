@@ -250,8 +250,8 @@ class FreshnessRegistryDataset(AbstractDataset[FreshnessRegistry, FreshnessRegis
         >>> dataset = FreshnessRegistryDataset(
         ...     path_template="state/{vintage}.json", step="network")
         >>> registry = dataset.load()
-        >>> registry.path_of(Unit.of(vintage="HS2017")), registry.shard_of(Unit.of(vintage="HS2017"))
-        ('state/HS2017.json', 'HS2017')
+        >>> registry.path_of(Unit.of(vintage="E2017")), registry.shard_of(Unit.of(vintage="E2017"))
+        ('state/E2017.json', 'E2017')
     """
 
     def __init__(

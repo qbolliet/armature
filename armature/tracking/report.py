@@ -77,8 +77,8 @@ class Check:
         ValueError: If ``op`` or ``severity`` is not admitted.
 
     Examples:
-        >>> Check("gravity/r_squared", ">=", 0.5, "warning", "R² de la gravité").label
-        'R² de la gravité'
+        >>> Check("model/r_squared", ">=", 0.5, "warning", "R² du modèle").label
+        'R² du modèle'
         >>> Check("a", "=>", 1)
         Traceback (most recent call last):
             ...
@@ -453,8 +453,8 @@ class Section:
         notes: Short sentences shown under the heading.
 
     Examples:
-        >>> Section("Gravité", notes=["R² = 0,71"]).title
-        'Gravité'
+        >>> Section("Ajustement", notes=["R² = 0,71"]).title
+        'Ajustement'
     """
 
     title: str
@@ -639,8 +639,8 @@ class RunReport:
             One row per failed unit, columns ``unité`` and ``message``.
 
         Examples:
-            >>> RunReport(node="n", failures={"HS2017": "boom"}).failures_frame().to_dict("records")
-            [{'unité': 'HS2017', 'message': 'boom'}]
+            >>> RunReport(node="n", failures={"E2017": "boom"}).failures_frame().to_dict("records")
+            [{'unité': 'E2017', 'message': 'boom'}]
         """
         return pd.DataFrame(
             [{"unité": unit, "message": message} for unit, message in self.failures.items()],

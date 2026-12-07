@@ -1,6 +1,6 @@
 """MLflow implementations of the run-tracking protocol.
 
-``mlflow`` is an optional dependency (extra ``tracking``), imported lazily:
+``mlflow`` is an optional dependency (extra ``mlflow``), imported lazily:
 without it, :func:`get_tracker` returns the null tracker and the computations
 run unchanged, untracked.
 """
@@ -226,7 +226,7 @@ class MlflowTracker:
 
         Args:
             obj: Mapping to serialise.
-            artifact_file: Artifact path, e.g. ``"gravity/coefficients.json"``.
+            artifact_file: Artifact path, e.g. ``"model/coefficients.json"``.
         """
         self._guard(
             f"log_dict({artifact_file})",
@@ -302,7 +302,7 @@ class ActiveRunTracker:
     Examples:
         >>> tracker = ActiveRunTracker(log_tables=False)
         >>> with tracker:
-        ...     tracker.log_metrics({"gravity/r_squared": 0.7})  # no active run: no-op
+        ...     tracker.log_metrics({"model/r_squared": 0.7})  # no active run: no-op
         >>> tracker.log_tables
         False
     """
@@ -443,7 +443,7 @@ class ActiveRunTracker:
 
         Args:
             obj: Mapping to serialise.
-            artifact_file: Artifact path, e.g. ``"gravity/coefficients.json"``.
+            artifact_file: Artifact path, e.g. ``"model/coefficients.json"``.
         """
         self._guard(
             f"log_dict({artifact_file})",
@@ -551,14 +551,14 @@ def get_tracker(
     os.environ.setdefault("MLFLOW_HTTP_REQUEST_TIMEOUT", _DEFAULT_HTTP_TIMEOUT)
     os.environ.setdefault("MLFLOW_HTTP_REQUEST_MAX_RETRIES", _DEFAULT_HTTP_MAX_RETRIES)
 
-    # Import paresseux : dépendance optionnelle (extra « tracking »)
+    # Import paresseux : dépendance optionnelle (extra « mlflow »)
     try:
         tracking = importlib.import_module("mlflow.tracking")
     except Exception as exc:
         # Logging
         logger.warning(
             "MLflow tracking requested (%s) but the 'mlflow' package is not "
-            "importable (%s): install the 'tracking' extra to enable it. "
+            "importable (%s): install the 'mlflow' extra to enable it. "
             "Continuing without tracking.",
             uri,
             exc,

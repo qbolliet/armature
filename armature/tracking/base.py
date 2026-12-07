@@ -227,10 +227,10 @@ class CapturingTracker:
     Examples:
         >>> tracker = CapturingTracker()
         >>> with tracker:
-        ...     tracker.log_metrics({"gravity/r_squared": 0.7})
-        ...     tracker.set_tags({"vintage": "HS2017"})
+        ...     tracker.log_metrics({"fit/r_squared": 0.7})
+        ...     tracker.set_tags({"vintage": "E2017"})
         >>> tracker.metrics, tracker.tags
-        ({'gravity/r_squared': 0.7}, {'vintage': 'HS2017'})
+        ({'fit/r_squared': 0.7}, {'vintage': 'E2017'})
     """
 
     # Initialisation
@@ -516,8 +516,8 @@ def _clean_key(key: str) -> str:
         Key restricted to alphanumerics and ``_-./ :``.
 
     Examples:
-        >>> _clean_key("gravity.year[2020]")
-        'gravity.year_2020_'
+        >>> _clean_key("model.year[2020]")
+        'model.year_2020_'
     """
     return _FORBIDDEN_KEY_CHARS.sub("_", key)
 

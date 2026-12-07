@@ -1,4 +1,4 @@
-"""Serving catalog: DuckLake tables read directly by a BI tool (Superset).
+"""Serving catalog: DuckLake tables read directly by a BI tool.
 
 The serving layer is a dedicated DuckLake catalog the dashboards read without
 any intermediate API: its tables must therefore change atomically, and only
@@ -8,7 +8,7 @@ when a publication fully succeeded.
 :meth:`ServingCatalog.connect` opens one DuckDB session that attaches the
 serving catalog for writing and the source catalogs of the project
 ``READ_ONLY``, so the serving queries reference them by alias. :meth:`ServingCatalog.publish` materialises every
-table of a publication in **one** transaction: a concurrent reader (Superset)
+table of a publication in **one** transaction: a concurrent reader (the BI tool)
 keeps seeing the previous snapshot until ``COMMIT``, and any failure rolls the
 whole publication back.
 
