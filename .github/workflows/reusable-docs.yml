@@ -1,0 +1,57 @@
+name: reusable-docs
+
+# Site de documentation d'un projet construit sur armature (mkdocs et plugin `armature` :
+# pages générées injectées à la construction) publié sur GitHub Pages. L'appelant accorde
+# `pages: write` et `id-token: write`, et fixe la concurrence de la publication.
+on:
+  workflow_call:
+    inputs:
+      uv-args:
+        description: Arguments de `uv sync --frozen` (extra de la documentation)
+        type: string
+        default: "--extra docs"
+      config-file:
+        description: Configuration mkdocs du site
+        type: string
+        default: mkdocs.yml
+      deploy:
+        description: Publication sur GitHub Pages (sinon construction et artefact seuls)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - run: uv sync --frozen ${{ inputs.uv-args }}
+
+      # mkdocs build (pages générées par le plugin, rendu kedro-viz copié dans le site)
+      - run: uv run armature docs build --config-file "${{ inputs.config-file }}"
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    if: inputs.deploy
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

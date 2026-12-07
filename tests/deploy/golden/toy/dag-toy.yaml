@@ -1,6 +1,6 @@
-# Fichier généré par `kedro trade render-argo` (environnement toy) : ne pas modifier à la main.
-# Source : pipelines Kedro (tags des nœuds) et config/base/argo.yml (bloc `workflow`).
-# Lu par les gabarits du chart trade-pipeline (WorkflowTemplate, CronWorkflow).
+# Fichier généré par `kedro toy render-argo` (environnement toy) : ne pas modifier à la main.
+# Source : pipelines Kedro (tags des nœuds) et conf/base/argo.yml (bloc `workflow`).
+# Lu par les gabarits du chart toy-pipeline (WorkflowTemplate, CronWorkflow).
 formatVersion: 1
 kedroEnv: toy
 podPipeline: __default__

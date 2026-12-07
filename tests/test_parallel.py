@@ -7,14 +7,14 @@ import pickle
 import pandas as pd
 import pytest
 
-from kedro_pipeline import parallel
-from kedro_pipeline.parallel import (
+from armature import parallel
+from armature.parallel import (
     ContextFailure,
     parallel_map,
     resolve_n_jobs,
     serialisable_exception,
 )
-from tradestat.tracking import CapturingTracker, RecordingTracker
+from armature.tracking import CapturingTracker, RecordingTracker
 
 
 # ──────────────────────────────────────────────────────────────────────

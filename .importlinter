@@ -1,0 +1,54 @@
+# Contrats d'import du dépôt, vérifiés par `uv run lint-imports` (CI comprise).
+#
+# Le dépôt est découpé en trois couches qui ne doivent pas se mélanger :
+#   - `tradestat` : méthodologie du commerce international, installable et exécutable
+#     seule, sans aucune orchestration ni outil de suivi ;
+#   - `armature` : socle générique de mise en production de pipelines Kedro, qui ne
+#     connaît aucune méthodologie ni aucun projet (ceux-ci lui passent leurs
+#     déclarations en arguments) ;
+#   - `kedro_pipeline` et `scripts` : le projet, seul autorisé à importer les deux autres.
+#
+# `scripts` n'est pas un paquet : il est vu comme un module externe, comme les
+# bibliothèques tierces (d'où `include_external_packages`). Un module externe interdit
+# qu'aucun code n'importe (par exemple `plotly`, chargé par `importlib`) est ignoré.
+
+[importlinter]
+root_packages =
+    tradestat
+    armature
+    kedro_pipeline
+include_external_packages = True
+
+[importlinter:contract:tradestat-without-orchestration]
+name = tradestat n'importe ni orchestration, ni suivi, ni socle, ni projet
+type = forbidden
+source_modules =
+    tradestat
+forbidden_modules =
+    kedro
+    kedro_mlflow
+    kedro_datasets
+    mlflow
+    argo_kedro
+    plotly
+    kedro_pipeline
+    scripts
+    armature
+
+[importlinter:contract:armature-without-domain]
+name = armature n'importe ni la méthodologie, ni le projet
+type = forbidden
+source_modules =
+    armature
+forbidden_modules =
+    tradestat
+    kedro_pipeline
+    scripts
+# Aucune exception : le suivi d'exécution, le verrou méthodologique, l'accès DuckLake,
+# les registres de fraîcheur, le catalogue de service, les étapes génériques
+# (téléchargement, publication de service, maintenance), l'intégration Kedro et le
+# rendu Argo sont dans `armature` sans aucun couplage. Ce que le projet doit leur
+# fournir (identité, sections du rapport, sources du verrou, filtres de périmètre du
+# forçage, pas d'une unité suivie, attentes du catalogue, étapes invalidables,
+# planificateurs de requêtes, fragments SQL de service) leur est passé en argument ou
+# déclaré dans sa configuration.

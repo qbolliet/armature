@@ -1,0 +1,14 @@
+apiVersion: v2
+name: armature-pipeline
+description: >-
+  Bibliothèque Helm du backend d'un projet Kedro ordonnancé par Argo Workflows : templates
+  nommés du WorkflowTemplate (un DAG par point d'entrée, lu dans les fichiers du chart du
+  projet), des CronWorkflow, du compte de service, des secrets facultatifs et du contrôle
+  de pré-vol (hook de test Helm et PreSync ArgoCD). Rendu sans accès au cluster ; la
+  découverte des services du namespace est un repli facultatif.
+type: library
+# Version de la bibliothèque (semver)
+version: 0.1.0
+keywords: [kedro, argo-workflows, pipeline, library]
+maintainers:
+  - name: qbolliet

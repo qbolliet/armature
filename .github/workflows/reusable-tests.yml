@@ -1,0 +1,75 @@
+name: reusable-tests
+
+# Tests d'un projet construit sur armature : synchronisation de l'environnement (uv.lock),
+# contrats d'import, pytest, données du DAG Argo et copies du socle dans les charts à jour.
+on:
+  workflow_call:
+    inputs:
+      python-version:
+        description: Version de Python (vide = celle du projet, .python-version ou requires-python)
+        type: string
+        default: ""
+      uv-args:
+        description: Arguments de `uv sync --frozen` (groupes, extras)
+        type: string
+        default: "--group dev"
+      lint-imports:
+        description: Contrôle des contrats d'import (.importlinter)
+        type: boolean
+        default: true
+      pytest-args:
+        description: Arguments de pytest
+        type: string
+        default: ""
+      kedro-namespace:
+        description: Groupe des commandes Kedro du projet (`kedro <namespace> render-argo --check`) ; vide = sans contrôle
+        type: string
+        default: ""
+      config-check:
+        description: Contrôle de la configuration (`kedro <namespace> config-check`)
+        type: boolean
+        default: false
+      chart-sync:
+        description: Charts backend dont les copies du socle sont contrôlées (`armature chart sync --check`), séparés par des espaces
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      KEDRO_DISABLE_TELEMETRY: "true"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          python-version: ${{ inputs.python-version }}
+
+      - run: uv sync --frozen ${{ inputs.uv-args }}
+
+      # Contrats d'import (.importlinter)
+      - if: inputs.lint-imports
+        run: uv run lint-imports
+
+      - run: uv run pytest ${{ inputs.pytest-args }}
+
+      # Données du DAG du chart backend à jour avec les pipelines et argo.yml
+      - if: inputs.kedro-namespace != ''
+        run: uv run kedro "${{ inputs.kedro-namespace }}" render-argo --check
+
+      - if: inputs.kedro-namespace != '' && inputs.config-check
+        run: uv run kedro "${{ inputs.kedro-namespace }}" config-check
+
+      # Copies du socle (script de pré-vol, schéma de valeurs) à jour dans chaque chart
+      - if: inputs.chart-sync != ''
+        env:
+          CHARTS: ${{ inputs.chart-sync }}
+        run: |
+          for chart in $CHARTS; do
+            uv run armature chart sync --check "$chart"
+          done
