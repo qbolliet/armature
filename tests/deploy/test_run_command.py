@@ -3,7 +3,7 @@
 ``kedro run`` reste la commande d'argo-kedro (commande globale de plugin, prioritaire sur
 les commandes projet) et ignore ``--params`` : les pods appellent donc la commande du
 projet, qui transmet les paramètres d'exécution à la session. L'exécution réelle d'un
-projet complet est vérifiée par ``tests/armature/test_toy_project.py`` (lent).
+projet complet est vérifiée par ``tests/test_toy_project.py`` (lent).
 """
 
 from __future__ import annotations

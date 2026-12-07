@@ -9,19 +9,18 @@ Ils sont ignorés sans Helm (``HELM_BIN``, ``helm`` sur le PATH ou ``wsl -e helm
 
 from __future__ import annotations
 
-import os
-import shlex
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict
 
 import pytest
 import yaml
 
 from armature.deploy.chart import sync_chart
+from conftest import helm_command
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 LIBRARY = ROOT / "helm" / "armature-pipeline"
 TOY_DAG = Path(__file__).resolve().parent / "deploy" / "golden" / "toy" / "dag-toy.yaml"
 CHART_NAME = "toy-pipeline"
@@ -48,27 +47,7 @@ VALUES: Dict[str, Any] = {
 }
 
 
-# Fonction de résolution de la commande helm
-def _helm_command() -> Optional[List[str]]:
-    """Return the command running Helm (``HELM_BIN``, PATH, then WSL), ``None`` without Helm."""
-    candidates = []
-    if os.environ.get("HELM_BIN"):
-        candidates.append(shlex.split(os.environ["HELM_BIN"], posix=os.name != "nt"))
-    if shutil.which("helm"):
-        candidates.append([shutil.which("helm")])
-    if shutil.which("wsl"):
-        candidates.append(["wsl", "-e", "helm"])
-    for candidate in candidates:
-        try:
-            completed = subprocess.run([*candidate, "version", "--short"], capture_output=True, timeout=120, check=False)
-        except (OSError, subprocess.TimeoutExpired):
-            continue
-        if completed.returncode == 0:
-            return candidate
-    return None
-
-
-HELM = _helm_command()
+HELM = helm_command()
 pytestmark = pytest.mark.skipif(HELM is None, reason="Helm absent")
 
 
@@ -183,10 +162,10 @@ def test_preflight_carries_helm_and_argocd_hooks(tree: Path) -> None:
     resources = _resources(tree)
     pod = resources["Pod/toy-pipeline-preflight"]["metadata"]["annotations"]
     config_map = resources["ConfigMap/toy-pipeline-preflight"]["metadata"]["annotations"]
-    for annotations in (pod, config_map):
-        assert annotations["helm.sh/hook"] == "test"
-        assert annotations["argocd.argoproj.io/hook"] == "PreSync"
-        assert annotations["argocd.argoproj.io/hook-delete-policy"] == "BeforeHookCreation,HookSucceeded"
+    for hooks in (pod, config_map):
+        assert hooks["helm.sh/hook"] == "test"
+        assert hooks["argocd.argoproj.io/hook"] == "PreSync"
+        assert hooks["argocd.argoproj.io/hook-delete-policy"] == "BeforeHookCreation,HookSucceeded"
     assert config_map["argocd.argoproj.io/sync-wave"] == "-1"
 
 

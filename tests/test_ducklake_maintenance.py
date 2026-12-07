@@ -9,7 +9,6 @@ from __future__ import annotations
 import gzip
 import io
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Any, List
 
 import pytest

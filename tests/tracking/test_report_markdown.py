@@ -1,4 +1,4 @@
-"""Description Markdown du run (PS-31.3) : modèle exact, troncature, description réduite."""
+"""Description Markdown du run : modèle exact, troncature, description réduite."""
 
 from __future__ import annotations
 
@@ -17,33 +17,33 @@ from armature.tracking.report import (
 GOLDEN = Path(__file__).parent / "golden"
 
 
-def _ps31_example() -> RunReport:
-    """Le run d'exemple de PS-31.3 : 6 contrôles réussis, un avertissement (R² de la gravité)."""
+def _report_example() -> RunReport:
+    """Run d'exemple : 6 contrôles réussis, un avertissement (R² du modèle)."""
     checks = [
         Check("coverage/years_eligible", ">", 0, "error", "Au moins une année complète"),
         Check("output/flows", ">", 0, "error", "Flux écrits"),
         Check("conversion/share_tonnage_missing", "<=", 0.05, "warning", "Flux sans tonnage"),
-        Check("gravity/r_squared", ">=", 0.5, "warning", "R² de l'équation de gravité"),
+        Check("model/r_squared", ">=", 0.5, "warning", "R² du modèle"),
         Check("valuation/share_clipped_to_zero", "<=", 0.01, "warning", "Valeurs FOB tronquées à zéro"),
     ]
     metrics = {
         "coverage/years_eligible": 24.0,
         "output/flows": 212_000_000.0,
         "conversion/share_tonnage_missing": 0.022,
-        "gravity/r_squared": 0.42,
+        "model/r_squared": 0.42,
         "valuation/share_clipped_to_zero": 0.002,
     }
     return build_report(
-        "process_baci_hs2017",
+        "fit_model_e2017",
         metrics=metrics,
         checks=checks,
         units=Units(planned=1, succeeded=1, failed=0, planned_label="1 millésime (24 années)"),
         context={
-            "workflow_id": "trade-pipeline-weekly-7k2qd",
+            "workflow_id": "example-pipeline-weekly-7k2qd",
             "env": "cloud",
             "image": "sha-6f24c6c",
             "duration_s": 3 * 3600 + 12 * 60,
-            "links": {"DAG Argo": "https://argo.example/workflows/trade-pipeline-weekly-7k2qd"},
+            "links": {"DAG Argo": "https://argo.example/workflows/example-pipeline-weekly-7k2qd"},
         },
         key_figures=[
             "24 années écrites",
@@ -55,29 +55,29 @@ def _ps31_example() -> RunReport:
     )
 
 
-def test_description_matches_the_ps31_example_golden_file() -> None:
-    report = _ps31_example()
+def test_description_matches_the_report_example_golden_file() -> None:
+    report = _report_example()
     assert report.health == "warning"
-    assert report.to_markdown() == (GOLDEN / "ps31_example.md").read_text(encoding="utf-8").rstrip("\n")
+    assert report.to_markdown() == (GOLDEN / "report_example.md").read_text(encoding="utf-8").rstrip("\n")
 
 
 def test_only_failed_checks_are_detailed_the_others_are_counted() -> None:
-    text = _ps31_example().to_markdown()
+    text = _report_example().to_markdown()
     # 2 contrôles implicites + 4 configurés réussis, 1 avertissement
     assert "**Contrôles** : 6 ✅ · 1 ⚠️ · 0 ❌ · 0 ⏭️" in text
-    assert text.count("R² de l'équation de gravité") == 1
+    assert text.count("R² du modèle") == 1
     assert "Flux écrits" not in text
 
 
 def test_failures_are_listed_and_capped() -> None:
-    failures = {f"HS{i}": f"erreur {i}" for i in range(5)}
+    failures = {f"U{i}": f"erreur {i}" for i in range(5)}
     report = build_report(
         "n", metrics={}, checks=[], units=Units(5, 0, 5), failures=failures, max_failures_listed=2
     )
     text = report.to_markdown()
     assert "❌ n — échec" in text
-    assert "- `HS0` : erreur 0" in text and "- `HS1` : erreur 1" in text
-    assert "HS2" not in text and "3 autre(s) dans `failures.csv`" in text
+    assert "- `U0` : erreur 0" in text and "- `U1` : erreur 1" in text
+    assert "U2" not in text and "3 autre(s) dans `failures.csv`" in text
 
 
 def test_truncation_keeps_the_verdict_and_points_to_summary() -> None:
@@ -95,7 +95,7 @@ def test_truncation_keeps_the_verdict_and_points_to_summary() -> None:
 
 
 def test_truncation_only_drops_whole_lines_from_the_tail() -> None:
-    report = _ps31_example()
+    report = _report_example()
     full_lines = report.to_markdown().split("\n")
     for limit in range(150, len(report.to_markdown()), 37):
         text = report.to_markdown(max_chars=limit)
@@ -137,7 +137,7 @@ def test_number_and_duration_formatting() -> None:
 
 
 def test_checks_frame_and_failures_frame_columns() -> None:
-    report = _ps31_example()
+    report = _report_example()
     frame = report.checks_frame()
     assert list(frame.columns) == ["contrôle", "métrique", "valeur", "opérateur", "seuil", "sévérité", "résultat"]
     assert len(frame) == 7 and frame["résultat"].tolist().count("warning") == 1

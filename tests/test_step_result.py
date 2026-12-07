@@ -20,7 +20,7 @@ from armature.steps.result import StepResult, failure_message, mark, shared_runs
 from armature.tracking import CapturingTracker
 from armature.tracking.sections import SectionsRegistry
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 LOCATION = DuckLakeLocation(
     dbname="scores", catalog_alias="scores", schema="indicators",
     bucket=None, data_path="data",

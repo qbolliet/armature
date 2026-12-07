@@ -1,7 +1,7 @@
 """Rendu des données du DAG d'un pipeline jouet : règles d'enrichissement et fichier de référence.
 
 Le fichier de référence (``golden/toy/dag-toy.yaml``) se régénère par ``UPDATE_GOLDEN=1 uv run
-pytest tests/armature/deploy/test_render_toy.py`` ; tout écart est à relire avant validation.
+pytest tests/deploy/test_render_toy.py`` ; tout écart est à relire avant validation.
 """
 
 from __future__ import annotations

@@ -1,11 +1,11 @@
-"""Tests de ``ServingCatalog`` et de la lecture par un outil de visualisation (Superset).
+"""Tests de ``ServingCatalog`` et de la lecture par un outil de restitution (BI).
 
 La publication est transactionnelle (un lecteur concurrent voit l'ancien état des
 tables jusqu'au COMMIT), partitionnée par année et incrémentale par année.
 Catalogues DuckLake fichiers, aucune connexion réseau. Le lecteur concurrent est un
 ``cursor()`` de la session d'écriture : même instance DuckDB, transaction distincte
 (DuckDB refuse un second ATTACH du même fichier ``.ducklake`` dans un processus ; en
-production, catalogue PostgreSQL, Superset est un autre processus).
+production, catalogue PostgreSQL, l'outil de restitution est un autre processus).
 """
 
 from __future__ import annotations
@@ -157,7 +157,7 @@ def test_republishing_is_idempotent(serving_world) -> None:
             assert second[name].rows == first[name].rows
 
 
-def test_read_like_superset(serving_world) -> None:
+def test_read_like_a_bi_tool(serving_world) -> None:
     """SQLAlchemy + duckdb-engine, ATTACH READ_ONLY du seul catalogue de service."""
     sqlalchemy = pytest.importorskip("sqlalchemy")
     pytest.importorskip("duckdb_engine")

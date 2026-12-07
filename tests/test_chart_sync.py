@@ -15,7 +15,7 @@ from click.testing import CliRunner
 from armature.cli import cli
 from armature.deploy.chart import CHART_COPIES, chart_files, stale_files, sync_chart
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.fixture

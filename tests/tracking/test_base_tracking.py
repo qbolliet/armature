@@ -1,53 +1,19 @@
-"""Protocole de suivi : `log_text`, `CapturingTracker`, séparateur des métriques, statut FAILED."""
+"""Traqueurs du socle : `CapturingTracker`, clés des métriques, statut FAILED de MLflow.
+"""
 
 from __future__ import annotations
-
-from dataclasses import dataclass
 
 import pandas as pd
 import pytest
 
-# Protocole minimal de la méthodologie, puis traqueurs du socle
-from tradestat.tracking import NULL_TRACKER, NullTracker, flatten_metrics
 from armature.tracking import CapturingTracker, MlflowTracker, rekey_metrics
 from armature.tracking import NullTracker as ArmatureNullTracker
 
 
-@dataclass
-class _Inner:
-    share: float = 0.5
-
-
-@dataclass
-class _Report:
-    n: int = 3
-    inner: _Inner = None
-    flag: bool = True
-
-    def __post_init__(self) -> None:
-        self.inner = self.inner or _Inner()
-
-
-def test_flatten_metrics_default_separator_is_unchanged() -> None:
-    assert flatten_metrics(_Report(), prefix="step") == {"step.n": 3.0, "step.inner.share": 0.5, "step.flag": 1.0}
-
-
-def test_flatten_metrics_slash_separator_groups_by_section() -> None:
-    assert flatten_metrics(_Report(), prefix="step", sep="/") == {
-        "step/n": 3.0, "step/inner/share": 0.5, "step/flag": 1.0,
-    }
-    assert flatten_metrics({"a": {"b": 1}}, sep="/") == {"a/b": 1.0}
-
-
 def test_rekey_metrics_replaces_dots_only() -> None:
-    assert rekey_metrics({"baci.gravity.r_squared": 0.7, "coverage/share_min": 1.0}) == {
-        "baci/gravity/r_squared": 0.7, "coverage/share_min": 1.0,
+    assert rekey_metrics({"fit.model.r_squared": 0.7, "coverage/share_min": 1.0}) == {
+        "fit/model/r_squared": 0.7, "coverage/share_min": 1.0,
     }
-
-
-def test_null_tracker_accepts_log_text() -> None:
-    assert NullTracker().log_text("texte", "report/summary.md") is None
-    assert NULL_TRACKER.log_text("texte", "a.md") is None
 
 
 def test_capturing_tracker_remembers_and_forwards() -> None:

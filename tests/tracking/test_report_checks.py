@@ -1,4 +1,4 @@
-"""Contrôles déclaratifs du rapport de run (PS-31.2) : opérateurs, jokers, verdict."""
+"""Contrôles déclaratifs du rapport de run : opérateurs, jokers, verdict."""
 
 from __future__ import annotations
 
@@ -75,7 +75,7 @@ class TestImplicitChecks:
         assert health(results) == "ok"
 
     def test_a_failed_unit_is_an_error(self) -> None:
-        results = _evaluate({}, [], planned=3, succeeded=2, failures={"HS2017": "boom"})
+        results = _evaluate({}, [], planned=3, succeeded=2, failures={"E2017": "boom"})
         assert results[0].check.label == "Aucune unité en échec"
         assert results[0].status == "failed" and results[0].value == 1.0
         assert health(results) == "failed"
@@ -116,20 +116,20 @@ class TestChecksForNode:
     CONFIG = {
         "CHECKS": {
             "download_*": [{"metric": "download/processed", "op": ">", "threshold": 0}],
-            "process_baci_*": [
+            "fit_model_*": [
                 {"metric": "output/flows", "op": ">", "threshold": 0, "severity": "error", "label": "Flux"}
             ],
-            "process_baci_HS2017": [{"metric": "extra", "op": "<", "threshold": 1}],
+            "fit_model_E2017": [{"metric": "extra", "op": "<", "threshold": 1}],
             "publish_serving": [],
         }
     }
 
     def test_wildcard_matches_by_fnmatch(self) -> None:
-        assert [c.metric for c in checks_for_node("download_comtrade", self.CONFIG)] == ["download/processed"]
-        assert [c.metric for c in checks_for_node("download_eurostat", self.CONFIG)] == ["download/processed"]
+        assert [c.metric for c in checks_for_node("download_source_a", self.CONFIG)] == ["download/processed"]
+        assert [c.metric for c in checks_for_node("download_source_b", self.CONFIG)] == ["download/processed"]
 
     def test_every_matching_key_contributes_in_order(self) -> None:
-        checks = checks_for_node("process_baci_HS2017", self.CONFIG)
+        checks = checks_for_node("fit_model_E2017", self.CONFIG)
         assert [c.metric for c in checks] == ["output/flows", "extra"]
         assert checks[0].severity == "error" and checks[0].label == "Flux"
 

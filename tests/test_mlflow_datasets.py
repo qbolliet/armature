@@ -1,7 +1,7 @@
 """Suivi dans le run actif ouvert par kedro-mlflow : datasets de suivi des nœuds, hook gardé.
 
 Le tracker du run actif et la fermeture des runs orphelins sont couverts par les
-tests du socle (``tests/armature/test_run_tracking.py``).
+tests du socle (``tests/test_run_tracking.py``).
 
 Chaque test ouvre ses runs dans un magasin MLflow ``file:`` temporaire (fixture
 ``mlflow_uri``) ; aucun ne doit lever pour une raison de suivi.
