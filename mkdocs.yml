@@ -95,6 +95,9 @@ nav:
       - Publication de service: concepts/serving.md
   - Contrat plateforme: platform-contract.md
   - Guides:
+      - Créer un projet: guides/create-project.md
+      - Mettre à jour un projet: guides/update-project.md
+      - Déclarer le projet dans un dépôt plateforme: guides/declare-platform.md
       - Intégrer armature dans un projet Kedro: guides/kedro-integration.md
       - Ajouter une étape: guides/add-step.md
       - Ajouter une cadence: guides/add-cadence.md
@@ -102,6 +105,7 @@ nav:
       - Déployer sans ArgoCD (Helm): guides/deploy-helm.md
       - Ajouter un frontend: guides/add-frontend.md
       - CI réutilisable: guides/reusable-workflows.md
+      - Autres familles de pipelines: guides/pipeline-families.md
   - Référence:
       - reference/index.md
       - armature.ducklake: reference/ducklake.md
@@ -114,4 +118,6 @@ nav:
       - armature.methodology: reference/methodology.md
       - armature.parallel: reference/parallel.md
       - Console armature: reference/cli.md
-  - Projet d'exemple: example/index.md
+  - Exemples:
+      - Projet d'exemple: example-project.md
+      - "Exemple : prévision du PIB et des finances publiques": examples/gdp-forecast.md

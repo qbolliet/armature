@@ -38,7 +38,29 @@ uv run armature chart sync --check helm/tests/example
 # Documentation (MkDocs)
 uv run mkdocs serve                    # live preview on http://127.0.0.1:8000
 uv run mkdocs build --strict           # fails on any warning
+
+# Copier template (network, Helm and kubeconform required)
+uv run pytest -m template              # generate, bootstrap and check one project per answer set
+uv run pytest -m template -k monthly   # a single answer set
 ```
+
+## Template and example
+
+- `copier.yml` and `template/` hold everything a generated project modifies; what it must
+  not modify stays in the package (library chart, generic site pages, commands).
+- `examples/forecast-toy/` is the template rendered with its `.copier-answers.yml`, plus its
+  bootstrap files (`uv.lock`, rendered DAG, chart copies, methodology lock).
+  `tests/template/test_example_freshness.py` fails as soon as the template and the example
+  differ. To regenerate it:
+
+  ```bash
+  UPDATE_EXAMPLE=1 uv run pytest tests/template/test_example_freshness.py
+  cd examples/forecast-toy
+  uv lock && uv run kedro forecast render-argo     && uv run armature chart sync helm/forecast-toy-pipeline     && uv run kedro forecast methodology check
+  ```
+
+- The smoke tests (`-m template`) write the generated projects under
+  `build/template-smoke/<case>/` (ignored by git) and keep them for inspection.
 
 ## Language conventions
 
@@ -62,6 +84,8 @@ A new public module needs a `::: armature.module` entry in the matching page of
   file basenames must be unique across folders, and shared helpers are imported with
   `from conftest import …`.
 - End-to-end tests (toy Kedro project, temporary DuckLake catalogs) carry the `slow` marker.
+- Template smoke tests carry the `template` marker and are excluded by default
+  (`addopts = -m "not template"`); `-m template` selects them.
 - A golden file (`tests/**/golden/`) changes only with the code that renders it.
 
 ## Commit format (Conventional Commits)
