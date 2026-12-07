@@ -1,0 +1,68 @@
+# Catalogue de l'environnement de base. Les emplacements répètent ceux des paramètres
+# (`LOCATION`, `REGISTRY`) : `kedro {{ kedro_namespace }} config-check` vérifie l'accord.
+# Un environnement qui redéclare une entrée la remplace entièrement (fusion destructive).
+
+# Fabrique des poignées écrites par les nœuds (tables, catalogue de service)
+ducklake.catalogs:
+  type: armature.kedro.datasets.DuckLakeCatalogsDataset
+  credentials: ducklake
+
+# Observations des séries
+series.observations:
+  type: armature.kedro.datasets.DuckLakeTableDataset
+  credentials: ducklake
+  location: {dbname: {{ db_prefix }}_series, catalog_alias: series, schema: {{ 'SERIES' if use_statflows_downloads else 'observations' }}, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/series/}
+
+# Prévisions, toutes origines conservées
+forecasts.table:
+  type: armature.kedro.datasets.DuckLakeTableDataset
+  credentials: ducklake
+  location: {dbname: {{ db_prefix }}_forecasts, catalog_alias: forecasts, schema: forecasts, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/forecasts/}
+
+# Catalogue de service : lu par un frontend, sources attachées en lecture seule
+serving.tables:
+  type: armature.kedro.datasets.ServingCatalogDataset
+  credentials: ducklake
+  location: {dbname: {{ db_prefix }}_serving, catalog_alias: serving, schema: published, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/serving/}
+  sources:
+    series: {dbname: {{ db_prefix }}_series, catalog_alias: series, schema: {{ 'SERIES' if use_statflows_downloads else 'observations' }}, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/series/}
+    forecasts: {dbname: {{ db_prefix }}_forecasts, catalog_alias: forecasts, schema: forecasts, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/forecasts/}
+
+# Registres de fraîcheur, un fragment JSON par série
+{%- if not use_statflows_downloads %}
+state.series:
+  type: armature.kedro.datasets.FreshnessRegistryDataset
+  path_template: "{{ resource_prefix }}/state/series/{series}.json"
+  step: series
+  bucket: {{ s3_bucket }}
+  credentials: s3
+{%- endif %}
+state.forecasts:
+  type: armature.kedro.datasets.FreshnessRegistryDataset
+  path_template: "{{ resource_prefix }}/state/forecasts/{series}.json"
+  step: forecasts
+  bucket: {{ s3_bucket }}
+  credentials: s3
+
+# Curseurs des étapes aval : la maintenance n'expire jamais un instantané encore à lire
+state.cursors:
+  type: armature.kedro.datasets.FreshnessRegistryDataset
+  path_template: "{{ resource_prefix }}/state/cursors/{step}.json"
+  step: cursors
+  bucket: {{ s3_bucket }}
+  credentials: s3
+{%- if use_statflows_downloads %}
+
+# Client statflows du fournisseur (construit dans le nœud, jamais au chargement)
+clients.series:
+  type: armature.kedro.datasets.ClientFactoryDataset
+  factory: {{ statflows_provider }}
+{%- endif %}
+
+# Suivi : métriques et tables de chaque nœud dans le run MLflow de sa tâche
+# (`prefix: ""` : sans lui, kedro-mlflow préfixe chaque métrique par le nom du dataset)
+"mlflow.metrics.{node}":
+  type: armature.kedro.mlflow_datasets.MlflowRunMetricsDataset
+  prefix: ""
+"mlflow.artifacts.{node}":
+  type: armature.kedro.mlflow_datasets.MlflowTablesDataset

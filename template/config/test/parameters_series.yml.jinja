@@ -1,0 +1,17 @@
+# Environnement `test` : emplacements locaux sous la racine de test.
+series:
+  LOCATION:
+    bucket: null
+{%- if use_statflows_downloads %}
+  DOWNLOAD:
+    DOWNLOADS:
+      SERIES:
+        PATHS:
+          STRUCTURES_PATH: ${ {{- kedro_namespace }}.test_root:state/downloads/structures.json}
+          LAST_DOWNLOAD_PATH: ${ {{- kedro_namespace }}.test_root:state/downloads/last_download.json}
+        BUCKET: null
+{%- else %}
+  REGISTRY:
+    PATH_TEMPLATE: "${ {{- kedro_namespace }}.test_root:}/state/series/{series}.json"
+    BUCKET: null
+{%- endif %}

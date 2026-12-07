@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+
+# Tests et outils
+.pytest_cache/
+.ruff_cache/
+.import_linter_cache/
+.coverage
+.test-run/
+
+# Kedro : environnement local, données et journaux
+config/local/*
+!config/local/.gitkeep
+data/
+logs/
+mlruns/
+
+# Site de documentation
+/site/
+
+# Helm : dépendances téléchargées, charts empaquetés
+helm/**/charts/
+helm/**/Chart.lock
+*.tgz
+
+# Secrets
+.env
+.env.*

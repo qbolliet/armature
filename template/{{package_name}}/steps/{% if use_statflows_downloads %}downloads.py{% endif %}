@@ -1,0 +1,46 @@
+"""Query planner of the statflows download of the series.
+
+The planner turns the ``QUERIES`` parameters into statflows query objects of
+the configured provider (``PROVIDER``); statflows then downloads, for each
+query, what changed since its last download. The download registry is
+sharded by dataflow: two dataflows never rewrite the same fragment.
+"""
+# Importation des modules
+# Modules de base
+from typing import Any, Mapping
+
+# Socle
+from armature.steps.downloads import PlannedQueries
+
+# Téléchargement
+from statflows.core.factory import build_queries
+
+
+# Clé de fragment du registre de téléchargement (fonction de module : plan sérialisable)
+def series_shard(query: Any) -> str:
+    """Return the registry fragment of a query: its dataflow.
+
+    Args:
+        query: statflows query.
+
+    Returns:
+        The dataflow identifier.
+    """
+    return str(query.dataflow)
+
+
+# Planificateur des requêtes
+def plan_series(client: Any, params: Mapping[str, Any], runtime: Mapping[str, Any]) -> PlannedQueries:
+    """Plan the queries of the series, as declared in the parameters.
+
+    Args:
+        client: Open statflows client (unused: the queries are fully declared;
+            a planner splitting a dataflow by codelist would read them here).
+        params: The ``series.DOWNLOAD`` parameters (``PROVIDER``, ``QUERIES``).
+        runtime: ``runtime`` parameters (unused).
+
+    Returns:
+        The planned queries, sharded by dataflow.
+    """
+    queries = build_queries(str(params["PROVIDER"]), [dict(spec) for spec in params["QUERIES"]])
+    return PlannedQueries(queries, shard_key=series_shard)

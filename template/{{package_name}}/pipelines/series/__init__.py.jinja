@@ -1,0 +1,5 @@
+"""Series of the project: {% if use_statflows_downloads %}incremental download by statflows{% else %}deterministic simulation{% endif %}."""
+# Importation des modules
+from {{ package_name }}.pipelines.series.pipeline import create_pipeline
+
+__all__ = ["create_pipeline"]

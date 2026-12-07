@@ -1,0 +1,7 @@
+# Environnement `test` : emplacements locaux sous la racine de test.
+forecasts:
+  LOCATION:
+    bucket: null
+  REGISTRY:
+    PATH_TEMPLATE: "${ {{- kedro_namespace }}.test_root:}/state/forecasts/{series}.json"
+    BUCKET: null

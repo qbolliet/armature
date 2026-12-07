@@ -1,0 +1,118 @@
+{%- if use_statflows_downloads -%}
+"""Node of the series stage: incremental download by statflows.
+
+The node is a thin wrapper around ``armature.steps.downloads.run_download``:
+the planner of the project lists the queries, statflows downloads what changed
+since the last download (its own registry) into the observations table, and
+the run report records the queries, their errors and the share of failures.
+"""
+# Importation des modules
+# Modules de base
+from typing import Any, Callable, Dict, Mapping
+
+# Socle
+from armature.kedro.datasets import DuckLakeCatalogs
+from armature.kedro.nodes import finish_step, node_reporting
+from armature.steps.downloads import run_download
+
+# Modules du package
+from {{ package_name }}.locations import location
+from {{ package_name }}.reporting import SECTIONS
+from {{ package_name }}.steps.downloads import plan_series
+
+# Nom du nœud (et de la tâche Argo, et du run MLflow)
+NODE = "download_series"
+
+
+# Nœud : téléchargement des séries
+def download_series_node(
+    client_factory: Callable[[], Any],
+    catalogs: DuckLakeCatalogs,
+    series: Mapping[str, Any],
+    runtime: Mapping[str, Any],
+    tracking: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """Download the series and write them into the observations table.
+
+    Args:
+        client_factory: Factory of the statflows client (``clients.series``).
+        catalogs: Factory of the written handles (``ducklake.catalogs``).
+        series: The ``series`` parameters (``LOCATION``, ``DOWNLOAD``).
+        runtime: ``runtime`` parameters.
+        tracking: ``tracking`` parameters (report of the run).
+
+    Returns:
+        ``table`` (handle of the observations), ``metrics`` and ``artifacts``.
+
+    Raises:
+        DownloadFailureError: If the share of failed queries exceeds
+            ``MAX_ERROR_RATIO``, once the report is published.
+    """
+    reporting = node_reporting(NODE, tracking, sections=SECTIONS)
+    table = catalogs.table(location(series))
+    result = run_download(
+        plan_series, client_factory, table, source="series", params=series["DOWNLOAD"],
+        runtime=runtime, tracker=reporting.step_tracker, progress=reporting,
+    )
+    return finish_step(result, outputs={"table": table}, reporting=reporting)
+{%- else -%}
+"""Node of the series stage: deterministic simulation.
+
+The node decides which series are stale (first run, simulation parameters
+changed, forcing), calls the simulation step, then saves the registry,
+publishes the run report and raises the failure, in this order.
+"""
+# Importation des modules
+# Modules de base
+from typing import Any, Dict, Mapping
+
+# Socle
+from armature.freshness import FreshnessRegistry, Unit, fingerprint, units_to_compute
+from armature.kedro.datasets import DuckLakeCatalogs
+from armature.kedro.nodes import finish_step, force_spec, node_reporting, run_id
+
+# Modules du package
+from {{ package_name }}.freshness_scope import SCOPE_FILTERS
+from {{ package_name }}.locations import location
+from {{ package_name }}.reporting import SECTIONS
+from {{ package_name }}.steps.series import STEP, simulate_series
+
+# Nom du nœud (et de la tâche Argo, et du run MLflow)
+NODE = "simulate_series"
+
+
+# Nœud : simulation des séries
+def simulate_series_node(
+    catalogs: DuckLakeCatalogs,
+    registry: FreshnessRegistry,
+    series: Mapping[str, Any],
+    runtime: Mapping[str, Any],
+    tracking: Mapping[str, Any],
+) -> Dict[str, Any]:
+    """Simulate the stale series and write them into the observations table.
+
+    Args:
+        catalogs: Factory of the written handles (``ducklake.catalogs``).
+        registry: Freshness registry of the series (``state.series``).
+        series: The ``series`` parameters (``LOCATION``, ``SIMULATION``).
+        runtime: ``runtime`` parameters (forcing).
+        tracking: ``tracking`` parameters (report of the run).
+
+    Returns:
+        ``table`` (handle of the observations), ``metrics`` and ``artifacts``.
+
+    Raises:
+        RuntimeError: If a series failed, once the registry and the report are saved.
+    """
+    reporting = node_reporting(NODE, tracking, sections=SECTIONS)
+    simulation = series["SIMULATION"]
+    planned = [Unit.of(series=str(name)) for name in simulation["SERIES"]]
+    # Empreinte de toute la simulation : un paramètre modifié simule à nouveau chaque série
+    requested = {"simulation": fingerprint("simulation", dict(simulation))}
+    plans = units_to_compute(
+        planned, registry, {}, requested, force_spec(runtime, scope_filters=SCOPE_FILTERS), step=STEP,
+    )
+    table = catalogs.table(location(series))
+    result = simulate_series(plans, table, registry, params=series, requested=requested, run_id=run_id())
+    return finish_step(result, registry, outputs={"table": table}, reporting=reporting)
+{%- endif %}

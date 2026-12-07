@@ -426,3 +426,128 @@ def helm_command() -> Optional[List[str]]:
         if completed.returncode == 0:
             return candidate
     return None
+
+
+# Fonction de résolution de la commande kubeconform
+def kubeconform_command() -> Optional[List[str]]:
+    """Return the command running kubeconform (``KUBECONFORM_BIN``, PATH, then WSL), ``None`` without it."""
+    candidates = []
+    if os.environ.get("KUBECONFORM_BIN"):
+        candidates.append(shlex.split(os.environ["KUBECONFORM_BIN"], posix=os.name != "nt"))
+    if shutil.which("kubeconform"):
+        candidates.append([shutil.which("kubeconform")])
+    if shutil.which("wsl"):
+        candidates.append(["wsl", "-e", "kubeconform"])
+    for candidate in candidates:
+        try:
+            completed = subprocess.run([*candidate, "-v"], capture_output=True, timeout=120, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+        if completed.returncode == 0:
+            return candidate
+    return None
+
+
+# ──────────────────────────────────────────────────────────────────────
+# Template copier
+# ──────────────────────────────────────────────────────────────────────
+
+# Racine du dépôt : `copier.yml` et `template/`
+REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+# Fichiers du template, copiés dans l'instantané lu par copier
+TEMPLATE_PATHS = ("copier.yml", "template")
+# Identité des commits des dépôts temporaires (aucune configuration git globale requise)
+GIT_IDENTITY = ["-c", "user.name=armature-tests", "-c", "user.email=tests@example.org", "-c", "commit.gpgsign=false"]
+
+# Jeux de réponses du smoke : cadences, téléchargements et lecteur du service variés
+ANSWER_SETS: Dict[str, Dict[str, Any]] = {
+    # Mensuel, séries simulées, aucun lecteur du service
+    "monthly": {
+        "project_name": "smoke-monthly",
+        "entry_points": [{"name": "monthly", "cron": "0 6 5 * *"}],
+    },
+    # Trimestriel, téléchargements statflows, frontend lecteur du service
+    "quarterly-downloads": {
+        "project_name": "smoke-downloads",
+        "use_statflows_downloads": True,
+        "statflows_provider": "oecd",
+        "serving_reader": True,
+        "frontend_url": "https://dashboard.example.org",
+        "entry_points": [{"name": "quarterly", "cron": "0 6 10 1,4,7,10 *"}],
+    },
+    # Mensuel et trimestriel, séries simulées, frontend lecteur du service
+    "two-cadences": {
+        "project_name": "smoke-cadences",
+        "serving_reader": True,
+        "entry_points": [
+            {"name": "monthly", "cron": "0 6 5 * *"},
+            {"name": "quarterly", "cron": "0 6 10 1,4,7,10 *"},
+        ],
+    },
+}
+
+
+# Fonction d'exécution d'une commande git
+def git(cwd: Path, *args: str) -> str:
+    """Run git in ``cwd`` and return its output, failing on a non-zero exit code."""
+    completed = subprocess.run(
+        ["git", *GIT_IDENTITY, *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", check=False,
+    )
+    assert completed.returncode == 0, f"git {' '.join(args)}: {completed.stdout}{completed.stderr}"
+    return completed.stdout
+
+
+# Fonction d'instantané du template
+def snapshot_template(destination: Path) -> Path:
+    """Copy the template of the working tree into a new git repository, committed.
+
+    copier reads a git template at a commit: the snapshot makes the uncommitted
+    changes of the working tree the tested template, and gives ``copier update``
+    commits to move between.
+
+    Args:
+        destination: Empty or missing folder of the snapshot.
+
+    Returns:
+        The snapshot folder.
+    """
+    destination.mkdir(parents=True, exist_ok=True)
+    for name in TEMPLATE_PATHS:
+        source = REPOSITORY_ROOT / name
+        if source.is_dir():
+            shutil.copytree(source, destination / name, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        else:
+            shutil.copy2(source, destination / name)
+    git(destination, "init", "-q", "-b", "main")
+    git(destination, "add", "-A")
+    git(destination, "commit", "-q", "-m", "template")
+    return destination
+
+
+# Fonction de rendu d'un projet
+def render_project(source: Path, destination: Path, answers: Dict[str, Any], **options: Any) -> Path:
+    """Generate a project from the template snapshot ``source``, without prompts.
+
+    Args:
+        source: Template snapshot (see :func:`snapshot_template`).
+        destination: Folder of the generated project.
+        answers: Answers; the defaults of ``copier.yml`` complete them.
+        **options: Further options of ``copier.run_copy``.
+
+    Returns:
+        The project folder.
+    """
+    from copier import run_copy
+
+    run_copy(
+        str(source), str(destination), data=answers, defaults=True, unsafe=True, vcs_ref="HEAD",
+        quiet=True, **options,
+    )
+    return destination
+
+
+@pytest.fixture(scope="session")
+def template_source(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Snapshot of the template of the working tree, as a committed git repository."""
+    pytest.importorskip("copier")
+    return snapshot_template(tmp_path_factory.mktemp("template-source"))

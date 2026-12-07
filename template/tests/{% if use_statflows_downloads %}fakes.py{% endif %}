@@ -1,0 +1,93 @@
+"""Network-free statflows client of the ``test`` environment.
+
+The test catalog builds this class in place of the provider client
+(``clients.series``): it answers the queries of ``series.DOWNLOAD`` with
+deterministic series, so that the whole pipeline runs offline. A first
+download returns every observation; an incremental one (``since`` set) returns
+nothing new, as a provider without publication would.
+"""
+# Importation des modules
+# Modules de base
+import zlib
+from datetime import datetime
+from typing import Any, List, Optional
+
+import numpy as np
+import pandas as pd
+
+# Téléchargement
+from statflows.core.structures import DataflowStructure, DimensionInfo
+
+# Nombre de trimestres renvoyés par série
+N_PERIODS = 40
+
+
+# Client factice
+class FakeSeriesClient:
+    """Answer statflows queries with simulated quarterly series.
+
+    Args:
+        **options: Options of the real client, ignored.
+
+    Examples:
+        >>> from statflows.core.factory import build_queries
+        >>> (query,) = build_queries("eurostat", [{"dataflow": "SERIES", "dimensions": {"series": ["S01"]},
+        ...                                        "start_period": "2020-Q1"}])
+        >>> frame = FakeSeriesClient().fetch_updates(query, None, None)
+        >>> frame.columns.tolist(), len(frame)
+        (['series', 'TIME_PERIOD', 'OBS_VALUE'], 40)
+        >>> FakeSeriesClient().fetch_updates(query, datetime(2024, 1, 1), None).empty
+        True
+    """
+
+    def __init__(self, **options: Any) -> None:
+        # Registre injecté par le téléchargeur de statflows (cache partagé des structures)
+        self.structure_registry: Any = None
+
+    # Structure du dataflow : une dimension `series`, période en colonne temporelle
+    def resolve_query_structure(self, query: Any) -> DataflowStructure:
+        """Return the structure of the queried dataflow (one ``series`` dimension).
+
+        Args:
+            query: statflows query.
+
+        Returns:
+            The structure, also registered in the shared registry.
+        """
+        structure = DataflowStructure(
+            agency=str(query.agency), dataflow=str(query.dataflow), num_dimensions=1,
+            dimensions=[DimensionInfo("series", 0)],
+        )
+        if self.structure_registry is not None:
+            self.structure_registry.register(structure)
+        return structure
+
+    # Observations d'une requête
+    def fetch_updates(self, query: Any, since: Optional[datetime], n_observations: Optional[int]) -> pd.DataFrame:
+        """Return the observations of the queried series.
+
+        Args:
+            query: statflows query (``dimensions.series``, ``start_period``).
+            since: Last download instant; ``None`` for a first download.
+            n_observations: Last observations requested (ignored).
+
+        Returns:
+            Every observation on a first download, an empty frame otherwise.
+        """
+        if since is not None:
+            return pd.DataFrame(columns=["series", "TIME_PERIOD", "OBS_VALUE"])
+        names: List[str] = list((query.dimensions or {}).get("series") or [])
+        start = pd.Period(str(query.start_period or "2015-Q1").replace("-Q", "Q"), freq="Q")
+        frames = []
+        for name in names:
+            # Générateur propre à la série : réponse indépendante de l'ordre des séries
+            rng = np.random.default_rng(zlib.crc32(name.encode("utf-8")))
+            steps = np.arange(N_PERIODS)
+            values = 100.0 + 0.5 * steps + np.tile([2.0, -1.0, 3.0, -4.0], N_PERIODS // 4) + rng.normal(0.0, 1.0, N_PERIODS)
+            periods = [f"{(start + int(step)).year}-Q{(start + int(step)).quarter}" for step in steps]
+            frames.append(pd.DataFrame({"series": name, "TIME_PERIOD": periods, "OBS_VALUE": values}))
+        return pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
+
+    # Fermeture : aucune session à libérer
+    def close(self) -> None:
+        """Release nothing (no session)."""

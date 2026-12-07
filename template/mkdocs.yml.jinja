@@ -1,0 +1,55 @@
+# Site du projet : pages de `docs/` (modifiables) et pages génériques injectées par le
+# plugin `armature` à la place du marqueur "armature:" de `nav` (paramètres, catalogue,
+# cadences et DAG, valeurs du chart, liens, pipeline interactif). Construction :
+# `uv run armature docs build` (mode strict).
+site_name: {{ project_name }}
+site_description: Backend Kedro de {{ project_name }}
+repo_url: https://github.com/{{ github_owner }}/{{ project_name }}
+repo_name: {{ github_owner }}/{{ project_name }}
+edit_uri: ""
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: material
+  language: fr
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+plugins:
+  - search:
+      lang: fr
+  - armature:
+      namespace: {{ kedro_namespace }}
+      configuration_page: armature/configuration.md
+      links:
+        Suivi MLflow: ""
+        Interface Argo Workflows: ""
+{%- if serving_reader %}
+        Frontend: "{{ frontend_url }}"
+{%- endif %}
+        Dépôt du projet: https://github.com/{{ github_owner }}/{{ project_name }}
+        Socle armature: {{ armature_repository }}
+
+nav:
+  - Accueil: index.md
+  - Méthodologie: methodology.md
+  - Exploitation: operations.md
+  - Référence du projet: "armature:"

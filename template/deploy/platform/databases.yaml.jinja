@@ -1,0 +1,18 @@
+# Bases PostgreSQL des catalogues DuckLake de {{ project_name }} : une par catalogue,
+# préfixée par le projet, créées par l'opérateur CloudNativePG sur le cluster partagé.
+# À reporter dans le dépôt plateforme ; `cluster.name` désigne le cluster PostgreSQL partagé.
+{%- for catalog in ["series", "forecasts", "serving"] %}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ resource_prefix }}-{{ catalog }}
+  namespace: {{ resource_prefix }}
+spec:
+  cluster:
+    name: shared-postgres
+  name: {{ db_prefix }}_{{ catalog }}
+  owner: {{ db_prefix }}_writer
+  # Base conservée si la ressource est supprimée : les métadonnées des catalogues survivent
+  databaseReclaimPolicy: retain
+{%- endfor %}

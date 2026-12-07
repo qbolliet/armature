@@ -75,6 +75,7 @@ include = ["armature", "helm", "tests", "README.md", "LICENSE", "CHANGELOG.md"]
 
 [dependency-groups]
 dev = [
+    "copier>=9.4",
     "duckdb-engine>=0.17.0",
     "import-linter>=2.1",
     "jsonschema>=4.23",
@@ -99,9 +100,12 @@ dt-ducklake-manager = { git = "https://github.com/qbolliet/dt-ducklake-manager",
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-ra"
+# Smoke du template exclu par défaut (projets générés, amorcés et contrôlés de bout en bout,
+# accès réseau requis) : `uv run pytest -m template`, le dernier `-m` l'emportant
+addopts = "-ra -m \"not template\""
 markers = [
     "slow: end-to-end test on a temporary DuckLake catalog or a toy Kedro project (excluded with `-m \"not slow\"`)",
+    "template: smoke test of the copier template, generated projects bootstrapped and checked end to end (`-m template`)",
 ]
 filterwarnings = [
     "ignore::DeprecationWarning",

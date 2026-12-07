@@ -1,0 +1,21 @@
+# Rôles PostgreSQL de {{ project_name }} : fragment de `spec.managed.roles` du Cluster
+# CloudNativePG partagé (à fusionner dans sa liste, pas un manifeste autonome). L'opérateur
+# crée chaque rôle et tient son mot de passe dans le Secret nommé par `passwordSecret`.
+managed:
+  roles:
+    # Écriture : pipelines du backend (propriétaire des bases des catalogues)
+    - name: {{ db_prefix }}_writer
+      ensure: present
+      login: true
+      connectionLimit: 20
+      passwordSecret:
+        name: {{ resource_prefix }}-writer-password
+{%- if serving_reader %}
+    # Lecture seule du catalogue de service : frontend du projet
+    - name: {{ db_prefix }}_reader
+      ensure: present
+      login: true
+      connectionLimit: 10
+      passwordSecret:
+        name: {{ resource_prefix }}-reader-password
+{%- endif %}

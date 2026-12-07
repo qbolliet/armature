@@ -1,0 +1,19 @@
+apiVersion: v2
+name: {{ chart_name }}
+description: >-
+  Backend de {{ project_name }} : WorkflowTemplate, CronWorkflow et compte de service
+  rendus par la bibliothèque armature-pipeline à partir des DAG du projet.
+type: application
+# Même version que l'image du backend (tag `v<version>`)
+version: 0.1.0
+appVersion: 0.1.0
+dependencies:
+  - name: armature-pipeline
+{%- if armature_path %}
+    # Développement du socle : chart bibliothèque du checkout local, quelle que soit sa version
+    version: ">=0.0.0-0"
+    repository: file://../../{{ armature_path }}/helm/armature-pipeline
+{%- else %}
+    version: {{ armature_version }}
+    repository: {{ armature_charts }}
+{%- endif %}
