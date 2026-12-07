@@ -1,0 +1,28 @@
+name: docs
+
+# Site du projet : pages de `docs/` et pages génériques injectées par le plugin mkdocs
+# d'armature (configuration, catalogue, cadences et DAG, valeurs du chart, liens, kedro-viz),
+# construit en mode strict et publié sur GitHub Pages depuis `main`.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: ["docs/**", "mkdocs.yml", "config/**", "forecast_toy/**", "helm/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  site:
+    uses: qbolliet/armature/.github/workflows/reusable-docs.yml@v0.1.0
+    with:
+      uv-args: --extra docs
+      deploy: ${{ github.ref == 'refs/heads/main' }}
+    secrets: inherit

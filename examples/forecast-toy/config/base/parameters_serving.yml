@@ -1,0 +1,24 @@
+# Publication de service : tables lues par un frontend, reconstruites en une transaction.
+serving:
+  # Catalogue de service : même emplacement que `serving.tables` du catalogue
+  LOCATION:
+    dbname: forecast_toy_serving
+    catalog_alias: serving
+    schema: published
+    bucket: example-bucket
+    data_path: forecast-toy/datasets/serving/
+  # Tables publiées : gabarits SQL (`$observations` et `$forecasts` : tables sources)
+  TABLES:
+    observations:
+      SQL: SELECT * FROM $observations
+    forecasts:
+      SQL: >-
+        SELECT SERIES, ORIGIN, HORIZON, TIME_PERIOD, FORECAST, HOLDOUT_MAE, HOLDOUT_MASE
+        FROM $forecasts
+    # Dernière prévision de chaque série
+    latest_forecasts:
+      SQL: >-
+        SELECT f.SERIES, f.ORIGIN, f.HORIZON, f.TIME_PERIOD, f.FORECAST
+        FROM $forecasts AS f
+        JOIN (SELECT SERIES, max(ORIGIN) AS ORIGIN FROM $forecasts GROUP BY SERIES) AS latest
+        USING (SERIES, ORIGIN)

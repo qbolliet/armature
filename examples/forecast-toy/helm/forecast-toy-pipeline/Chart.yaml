@@ -1,0 +1,14 @@
+apiVersion: v2
+name: forecast-toy-pipeline
+description: >-
+  Backend de forecast-toy : WorkflowTemplate, CronWorkflow et compte de service
+  rendus par la bibliothèque armature-pipeline à partir des DAG du projet.
+type: application
+# Même version que l'image du backend (tag `v<version>`)
+version: 0.1.0
+appVersion: 0.1.0
+dependencies:
+  - name: armature-pipeline
+    # Développement du socle : chart bibliothèque du checkout local, quelle que soit sa version
+    version: ">=0.0.0-0"
+    repository: file://../../../../helm/armature-pipeline

@@ -1,0 +1,32 @@
+name: helm
+
+# Chart backend : dépendances, lint, rendu sans cluster des préréglages, kubeconform ;
+# publication OCI sur tag `v*` (même version que l'image).
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths: ["helm/**", ".github/workflows/helm.yml"]
+  pull_request:
+    paths: ["helm/**", ".github/workflows/helm.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  chart:
+    uses: qbolliet/armature/.github/workflows/reusable-helm.yml@v0.1.0
+    with:
+      charts: helm/forecast-toy-pipeline
+      presets: >-
+        [{"name": "default", "chart": "helm/forecast-toy-pipeline"},
+         {"name": "standalone", "chart": "helm/forecast-toy-pipeline", "values": ["helm/forecast-toy-pipeline/values-standalone.yaml"]}]
+      release: forecast-toy-pipeline
+      namespace: forecast-toy
+      # Schémas des CRD épinglés : ceux d'Argo suivent la version du contrôleur déployé
+      crd-schema-location: "https://raw.githubusercontent.com/datreeio/CRDs-catalog/835b0c1e8d4112dd59617930f078aceb64003adf/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
+      publish: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      oci-repository: oci://ghcr.io/example-org/charts
+    secrets: inherit

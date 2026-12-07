@@ -1,0 +1,21 @@
+# Réponses du template armature : ne pas modifier à la main (`copier update` les relit)
+_commit: 8979a45
+_src_path: gh:qbolliet/armature
+armature_path: ../..
+armature_version: 0.1.0
+entry_points:
+-   cron: 0 6 5 * *
+    name: monthly
+-   cron: 0 6 10 1,4,7,10 *
+    name: quarterly
+frontend_url: ''
+github_owner: example-org
+image_name: ghcr.io/example-org/forecast-toy
+kedro_namespace: forecast
+package_name: forecast_toy
+project_name: forecast-toy
+python_version: '3.13'
+resource_prefix: forecast-toy
+s3_bucket: example-bucket
+serving_reader: true
+use_statflows_downloads: false

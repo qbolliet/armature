@@ -1,0 +1,15 @@
+# Verrou méthodologique : NE PAS ÉDITER À LA MAIN.
+# Généré par `kedro forecast methodology lock`. Pour chaque nom méthodologique :
+#   - code_hash : empreinte de l'arbre syntaxique de son code (sans commentaires ni
+#     docstrings), contrôlée par le test du verrou du projet ;
+#   - revision : incrémentée par `lock --bump <nom>` quand une modification du code change
+#     les valeurs ; elle entre dans les empreintes de fraîcheur, ce qui recalcule le nom
+#     partout à la passe planifiée suivante. `lock --accept <nom>` (modification sans effet
+#     sur les valeurs) ne met à jour que code_hash ;
+#   - sources : modules (`paquet.module`) ou objets (`paquet.module::Objet`) dont dépendent
+#     les valeurs du nom, résolus par leur nom d'import.
+naive_forecast:
+  revision: 0
+  code_hash: 06562ce8b6c698bc
+  sources:
+  - forecast_toy.models.naive

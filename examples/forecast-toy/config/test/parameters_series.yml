@@ -1,0 +1,7 @@
+# Environnement `test` : emplacements locaux sous la racine de test.
+series:
+  LOCATION:
+    bucket: null
+  REGISTRY:
+    PATH_TEMPLATE: "${forecast.test_root:}/state/series/{series}.json"
+    BUCKET: null

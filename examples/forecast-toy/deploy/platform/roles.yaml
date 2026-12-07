@@ -1,0 +1,19 @@
+# Rôles PostgreSQL de forecast-toy : fragment de `spec.managed.roles` du Cluster
+# CloudNativePG partagé (à fusionner dans sa liste, pas un manifeste autonome). L'opérateur
+# crée chaque rôle et tient son mot de passe dans le Secret nommé par `passwordSecret`.
+managed:
+  roles:
+    # Écriture : pipelines du backend (propriétaire des bases des catalogues)
+    - name: forecast_toy_writer
+      ensure: present
+      login: true
+      connectionLimit: 20
+      passwordSecret:
+        name: forecast-toy-writer-password
+    # Lecture seule du catalogue de service : frontend du projet
+    - name: forecast_toy_reader
+      ensure: present
+      login: true
+      connectionLimit: 10
+      passwordSecret:
+        name: forecast-toy-reader-password

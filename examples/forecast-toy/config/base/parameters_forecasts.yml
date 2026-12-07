@@ -1,0 +1,27 @@
+# Prévisions : un modèle naïf saisonnier par série (unité de fraîcheur = série).
+forecasts:
+  # Table des prévisions : même emplacement que `forecasts.table` du catalogue
+  LOCATION:
+    dbname: forecast_toy_forecasts
+    catalog_alias: forecasts
+    schema: forecasts
+    bucket: example-bucket
+    data_path: forecast-toy/datasets/forecasts/
+  # Registre de fraîcheur (même gabarit que `state.forecasts`)
+  REGISTRY:
+    PATH_TEMPLATE: "forecast-toy/state/forecasts/{series}.json"
+    BUCKET: example-bucket
+  # Colonnes identifiant une série dans la table des observations
+  SERIES_KEYS: [series]
+  # Fréquence SDMX des séries : A (annuelle), Q (trimestrielle) ou M (mensuelle)
+  FREQUENCY: Q
+  # Périodes prévues depuis la dernière période observée
+  HORIZON: 8
+  # Dernières périodes retenues pour mesurer l'exactitude (0 : aucune mesure)
+  HOLDOUT: 4
+  # Modèle : longueur de la saison (en périodes) et prolongement de la tendance
+  MODEL:
+    SEASON_LENGTH: 4
+    DRIFT: true
+  # Processus de calcul de l'étape (null : `runtime.N_JOBS`)
+  N_JOBS: null

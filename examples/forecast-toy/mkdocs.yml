@@ -1,0 +1,53 @@
+# Site du projet : pages de `docs/` (modifiables) et pages génériques injectées par le
+# plugin `armature` à la place du marqueur "armature:" de `nav` (paramètres, catalogue,
+# cadences et DAG, valeurs du chart, liens, pipeline interactif). Construction :
+# `uv run armature docs build` (mode strict).
+site_name: forecast-toy
+site_description: Backend Kedro de forecast-toy
+repo_url: https://github.com/example-org/forecast-toy
+repo_name: example-org/forecast-toy
+edit_uri: ""
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: material
+  language: fr
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+plugins:
+  - search:
+      lang: fr
+  - armature:
+      namespace: forecast
+      configuration_page: armature/configuration.md
+      links:
+        Suivi MLflow: ""
+        Interface Argo Workflows: ""
+        Frontend: ""
+        Dépôt du projet: https://github.com/example-org/forecast-toy
+        Socle armature: https://github.com/qbolliet/armature
+
+nav:
+  - Accueil: index.md
+  - Méthodologie: methodology.md
+  - Exploitation: operations.md
+  - Référence du projet: "armature:"

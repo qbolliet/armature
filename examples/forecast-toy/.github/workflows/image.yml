@@ -1,0 +1,21 @@
+name: image
+
+# Image du backend publiée sur GHCR : `sha-<court>` à chaque push, branche, `latest` sur la
+# branche par défaut, version sémantique sur tag.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    uses: qbolliet/armature/.github/workflows/reusable-image.yml@v0.1.0
+    with:
+      image-name: ghcr.io/example-org/forecast-toy
+      dockerfile: docker/Dockerfile
+    secrets: inherit

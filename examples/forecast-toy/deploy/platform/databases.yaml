@@ -1,0 +1,42 @@
+# Bases PostgreSQL des catalogues DuckLake de forecast-toy : une par catalogue,
+# préfixée par le projet, créées par l'opérateur CloudNativePG sur le cluster partagé.
+# À reporter dans le dépôt plateforme ; `cluster.name` désigne le cluster PostgreSQL partagé.
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: forecast-toy-series
+  namespace: forecast-toy
+spec:
+  cluster:
+    name: shared-postgres
+  name: forecast_toy_series
+  owner: forecast_toy_writer
+  # Base conservée si la ressource est supprimée : les métadonnées des catalogues survivent
+  databaseReclaimPolicy: retain
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: forecast-toy-forecasts
+  namespace: forecast-toy
+spec:
+  cluster:
+    name: shared-postgres
+  name: forecast_toy_forecasts
+  owner: forecast_toy_writer
+  # Base conservée si la ressource est supprimée : les métadonnées des catalogues survivent
+  databaseReclaimPolicy: retain
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: forecast-toy-serving
+  namespace: forecast-toy
+spec:
+  cluster:
+    name: shared-postgres
+  name: forecast_toy_serving
+  owner: forecast_toy_writer
+  # Base conservée si la ressource est supprimée : les métadonnées des catalogues survivent
+  databaseReclaimPolicy: retain

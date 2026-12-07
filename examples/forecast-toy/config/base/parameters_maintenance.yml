@@ -1,0 +1,33 @@
+# Maintenance DuckLake de fin de workflow (gestionnaire de sortie, mutex de maintenance).
+maintenance:
+  # Catalogues maintenus : mêmes emplacements que les paramètres des étapes
+  CATALOGS:
+    - {dbname: forecast_toy_series, catalog_alias: series, bucket: example-bucket, data_path: forecast-toy/datasets/series/}
+    - {dbname: forecast_toy_forecasts, catalog_alias: forecasts, bucket: example-bucket, data_path: forecast-toy/datasets/forecasts/}
+    - {dbname: forecast_toy_serving, catalog_alias: serving, bucket: example-bucket, data_path: forecast-toy/datasets/serving/}
+  # Tables compactées : écrites depuis moins de N heures
+  ONLY_TABLES_WRITTEN_WITHIN_HOURS: 24
+  # Réécriture d'un fichier dont la part de lignes supprimées dépasse ce seuil
+  DELETE_RATIO_THRESHOLD: 0.1
+  # Jour de la maintenance hebdomadaire (0 = lundi) : VACUUM et sauvegarde PostgreSQL
+  WEEKLY_DAY: 6
+  TIMEZONE: UTC
+  # Rétention des instantanés (jours), plafonnée même si un curseur les protège
+  SNAPSHOT_RETENTION_DAYS: 7
+  MAX_SNAPSHOT_RETENTION_DAYS: 35
+  # Suppression des fichiers que plus rien ne référence (jours)
+  CLEANUP_OLDER_THAN_DAYS: 7
+  MAX_FILES_PER_TABLE: 2000
+  DATA_INLINING_ROW_LIMIT: 1000
+  # Colonnes de partition par table (`catalogue.schéma`, motifs acceptés)
+  PARTITIONS: {}
+  # Clôture des runs orphelins
+  STALE_RUNS:
+    ENABLED: true
+    MIN_AGE_MINUTES: 10
+  # Sauvegarde logique hebdomadaire des bases PostgreSQL vers le stockage objet
+  BACKUP:
+    ENABLED: true
+    WEEKLY_DAY: 6
+    PATH_TEMPLATE: "forecast-toy/backups/postgres/{dbname}/{date}.sql.gz"
+    RETENTION: 4

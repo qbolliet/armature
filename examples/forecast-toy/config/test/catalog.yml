@@ -1,0 +1,44 @@
+# Environnement `test` : mêmes datasets, sans bucket (catalogues et registres locaux sous
+# la racine de test). Chaque entrée redéclarée remplace celle de `base`.
+ducklake.catalogs:
+  type: armature.kedro.datasets.DuckLakeCatalogsDataset
+  credentials: ducklake
+
+series.observations:
+  type: armature.kedro.datasets.DuckLakeTableDataset
+  credentials: ducklake
+  location: {dbname: forecast_toy_series, catalog_alias: series, schema: observations, bucket: null, data_path: forecast-toy/datasets/series/}
+
+forecasts.table:
+  type: armature.kedro.datasets.DuckLakeTableDataset
+  credentials: ducklake
+  location: {dbname: forecast_toy_forecasts, catalog_alias: forecasts, schema: forecasts, bucket: null, data_path: forecast-toy/datasets/forecasts/}
+
+serving.tables:
+  type: armature.kedro.datasets.ServingCatalogDataset
+  credentials: ducklake
+  location: {dbname: forecast_toy_serving, catalog_alias: serving, schema: published, bucket: null, data_path: forecast-toy/datasets/serving/}
+  sources:
+    series: {dbname: forecast_toy_series, catalog_alias: series, schema: observations, bucket: null, data_path: forecast-toy/datasets/series/}
+    forecasts: {dbname: forecast_toy_forecasts, catalog_alias: forecasts, schema: forecasts, bucket: null, data_path: forecast-toy/datasets/forecasts/}
+
+state.series:
+  type: armature.kedro.datasets.FreshnessRegistryDataset
+  path_template: "${forecast.test_root:}/state/series/{series}.json"
+  step: series
+
+state.forecasts:
+  type: armature.kedro.datasets.FreshnessRegistryDataset
+  path_template: "${forecast.test_root:}/state/forecasts/{series}.json"
+  step: forecasts
+
+state.cursors:
+  type: armature.kedro.datasets.FreshnessRegistryDataset
+  path_template: "${forecast.test_root:}/state/cursors/{step}.json"
+  step: cursors
+
+"mlflow.metrics.{node}":
+  type: armature.kedro.mlflow_datasets.MlflowRunMetricsDataset
+  prefix: ""
+"mlflow.artifacts.{node}":
+  type: armature.kedro.mlflow_datasets.MlflowTablesDataset

@@ -1,0 +1,25 @@
+# Séries du projet : simulées (jeu jouet déterministe).
+series:
+  # Table des observations (`series`, `TIME_PERIOD`, `OBS_VALUE`) : même emplacement
+  # que `series.observations` du catalogue
+  LOCATION:
+    dbname: forecast_toy_series
+    catalog_alias: series
+    schema: observations
+    bucket: example-bucket
+    data_path: forecast-toy/datasets/series/
+  # Registre de fraîcheur de la simulation (même gabarit que `state.series`)
+  REGISTRY:
+    PATH_TEMPLATE: "forecast-toy/state/series/{series}.json"
+    BUCKET: example-bucket
+  # Simulation : niveau, tendance par période, motif saisonnier, écart-type du bruit
+  SIMULATION:
+    # Même fréquence que `forecasts.FREQUENCY`
+    FREQUENCY: Q
+    START: "2015-Q1"
+    N_PERIODS: 40
+    SEED: 20240101
+    SERIES:
+      S01: {LEVEL: 100.0, TREND: 0.8, SEASONALITY: [2.0, -1.0, 3.0, -4.0], NOISE: 1.0}
+      S02: {LEVEL: 50.0, TREND: -0.2, SEASONALITY: [0.5, 0.5, -0.5, -0.5], NOISE: 0.5}
+      S03: {LEVEL: 200.0, TREND: 1.5, SEASONALITY: [5.0, 0.0, -5.0, 0.0], NOISE: 2.0}
