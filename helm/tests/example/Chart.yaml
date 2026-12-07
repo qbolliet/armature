@@ -1,0 +1,15 @@
+# Chart d'exemple : backend minimal d'un projet construit sur la bibliothèque
+# `armature-pipeline`. Il n'est pas publié ; la CI le rend sans cluster (`helm template`)
+# et valide les manifestes par kubeconform. Ses gabarits d'une ligne sont ceux qu'un
+# projet recopie.
+apiVersion: v2
+name: example-pipeline
+description: Backend d'exemple d'un projet Kedro construit sur la bibliothèque armature-pipeline.
+type: application
+version: 0.1.0 # x-release-please-version
+appVersion: "0.1.0"
+dependencies:
+  - name: armature-pipeline
+    # Version de la bibliothèque du dépôt : suit la version du paquet
+    version: 0.1.0 # x-release-please-version
+    repository: file://../../armature-pipeline

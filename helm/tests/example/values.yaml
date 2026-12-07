@@ -1,0 +1,24 @@
+# Valeurs minimales d'un projet : toutes les valeurs requises par la bibliothèque, avec
+# des noms neutres. Un projet réel fixe en plus ses secrets et ses préréglages.
+
+# Environnement Kedro rendu : le DAG lu est `files/dag-<kedroEnv>.yaml`
+kedroEnv: toy
+# Préfixe des labels et annotations propres au projet
+labelPrefix: example.org
+image:
+  repository: registry.example.org/example
+  tag: "0.1.0"
+workflow:
+  # Nom du WorkflowTemplate, préfixe des CronWorkflow
+  name: example-pipeline
+  # Commande des pods (module exécutable du projet)
+  command: ["python", "-m", "example"]
+serviceAccount:
+  create: true
+  name: example-workflow
+# Version du contrôleur Argo Workflows : explicite, aucune découverte sur le cluster
+argo:
+  version: "3.6"
+# Secret existant des identifiants PostgreSQL des catalogues DuckLake
+postgres:
+  existingSecret: example-postgres-credentials

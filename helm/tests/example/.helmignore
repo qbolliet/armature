@@ -1,0 +1,2 @@
+# Fichiers inutiles au rendu du chart (les archives de charts/ sont ses dépendances)
+.git/
