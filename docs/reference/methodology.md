@@ -1,0 +1,4 @@
+# armature.methodology
+
+::: armature.methodology
+

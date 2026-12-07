@@ -1,0 +1,117 @@
+site_name: armature
+site_description: Squelette de mise en production du backend des pipelines Kedro
+site_url: https://qbolliet.github.io/armature/
+repo_url: https://github.com/qbolliet/armature
+repo_name: qbolliet/armature
+edit_uri: ""
+docs_dir: docs
+site_dir: site
+
+theme:
+  name: material
+  language: fr
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - navigation.path
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Mode sombre
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Mode clair
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+plugins:
+  - search:
+      lang: fr
+  - autorefs
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [.]
+          inventories:
+            - https://docs.python.org/3/objects.inv
+            - https://pandas.pydata.org/docs/objects.inv
+          options:
+            docstring_style: google
+            docstring_section_style: table
+            docstring_options:
+              ignore_init_summary: true
+            filters: ["!^_"]
+            heading_level: 2
+            members_order: source
+            merge_init_into_class: true
+            show_root_heading: true
+            show_root_full_path: true
+            show_signature_annotations: true
+            separate_signature: true
+            signature_crossrefs: true
+            show_source: true
+            show_symbol_type_heading: true
+            show_symbol_type_toc: true
+            summary: true
+
+nav:
+  - Accueil: index.md
+  - Concepts:
+      - "Architecture : backend, frontend, plateforme": concepts/architecture.md
+      - Fraîcheur: concepts/freshness.md
+      - Curseurs: concepts/cursors.md
+      - Suivi jamais bloquant: concepts/tracking.md
+      - Rapport de run: concepts/run-report.md
+      - Verrou méthodologique: concepts/methodology-lock.md
+      - Rendu Argo et cadences: concepts/argo-rendering.md
+      - Chart bibliothèque backend: concepts/library-chart.md
+      - Maintenance: concepts/maintenance.md
+      - Publication de service: concepts/serving.md
+  - Contrat plateforme: platform-contract.md
+  - Guides:
+      - Intégrer armature dans un projet Kedro: guides/kedro-integration.md
+      - Ajouter une étape: guides/add-step.md
+      - Ajouter une cadence: guides/add-cadence.md
+      - Déployer par ArgoCD: guides/deploy-argocd.md
+      - Déployer sans ArgoCD (Helm): guides/deploy-helm.md
+      - Ajouter un frontend: guides/add-frontend.md
+      - CI réutilisable: guides/reusable-workflows.md
+  - Référence:
+      - reference/index.md
+      - armature.ducklake: reference/ducklake.md
+      - armature.freshness: reference/freshness.md
+      - armature.tracking: reference/tracking.md
+      - armature.steps: reference/steps.md
+      - armature.serving: reference/serving.md
+      - armature.kedro: reference/kedro.md
+      - armature.deploy: reference/deploy.md
+      - armature.methodology: reference/methodology.md
+      - armature.parallel: reference/parallel.md
+      - Console armature: reference/cli.md
+  - Projet d'exemple: example/index.md

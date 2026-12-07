@@ -1,0 +1,105 @@
+# Contributing
+
+## Prerequisites
+
+- [uv](https://docs.astral.sh/uv/) >= 0.5
+- Python >= 3.13
+- [Helm](https://helm.sh/) >= 3.8 and [kubeconform](https://github.com/yannh/kubeconform)
+  for the chart checks (optional locally: the Helm tests are skipped without Helm; on
+  Windows, `helm` inside WSL is found through `wsl -e helm`, or set `HELM_BIN`)
+
+## Setting up the environment
+
+```bash
+uv sync --all-extras --group dev --group docs
+```
+
+## Useful commands
+
+```bash
+# Tests
+uv run pytest                          # full suite, end-to-end tests included
+uv run pytest -m "not slow"            # without the end-to-end tests (toy project, DuckLake)
+
+# Code quality
+uv run ruff check .
+uv run lint-imports                    # armature never imports a project or a domain package
+
+# Helm library and example chart
+helm lint helm/armature-pipeline
+helm dependency build helm/tests/example
+helm lint helm/tests/example
+helm template example helm/tests/example --namespace example > rendered.yaml
+kubeconform -strict -summary -schema-location default \
+  -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+  rendered.yaml
+uv run armature chart sync --check helm/tests/example
+
+# Documentation (MkDocs)
+uv run mkdocs serve                    # live preview on http://127.0.0.1:8000
+uv run mkdocs build --strict           # fails on any warning
+```
+
+## Language conventions
+
+- **Code comments** (`#`): in **French**, in nominal form (`# Vérification des arguments`),
+  explaining the *why*.
+- **Docstrings**: in **English**, Google style (`Args`, `Returns`, `Raises`, `Examples`, with
+  doctests when possible).
+- **Documentation site**: in **French**, except the API reference generated from the
+  docstrings.
+- **README** and **CONTRIBUTING**: in **English**.
+- No domain name: armature stays generic. Examples use neutral names (regions, items,
+  editions, models, scores). Code, comments and docstrings never refer to a section of a
+  design document: state the rule, its motivation and the expected values where they apply.
+
+A new public module needs a `::: armature.module` entry in the matching page of
+`docs/reference/` (the build is strict: an unknown module fails it).
+
+## Tests
+
+- No `__init__.py` at the root of `tests/`: pytest runs in *prepend* import mode, so test
+  file basenames must be unique across folders, and shared helpers are imported with
+  `from conftest import …`.
+- End-to-end tests (toy Kedro project, temporary DuckLake catalogs) carry the `slow` marker.
+- A golden file (`tests/**/golden/`) changes only with the code that renders it.
+
+## Commit format (Conventional Commits)
+
+```
+<type>[(<scope>)]: <description>
+```
+
+| Type       | Description                          | Version impact |
+|------------|--------------------------------------|----------------|
+| `feat`     | New feature                          | minor          |
+| `fix`      | Bug fix                              | patch          |
+| `perf`     | Performance improvement              | patch          |
+| `refactor` | Refactoring without behaviour change | —              |
+| `test`     | Adding or changing tests             | —              |
+| `docs`     | Documentation only                   | —              |
+| `ci`       | Continuous integration               | —              |
+| `build`    | Packaging, dependencies              | —              |
+| `chore`    | Maintenance                          | —              |
+
+A `!` after the type or `BREAKING CHANGE:` in the footer → `major` (while the version is
+`0.x`, release-please bumps the minor version instead).
+
+## Release workflow
+
+Automated by [release-please](https://github.com/googleapis/release-please):
+
+1. Conventional commits are merged into `main`.
+2. release-please opens or updates a **release PR**: version in `pyproject.toml`, in the
+   `Chart.yaml` of the library and of the example chart (`# x-release-please-version`
+   markers), and `CHANGELOG.md`.
+3. Merging that PR creates the `vX.Y.Z` tag and the GitHub release.
+4. The tag triggers the `charts` workflow, which publishes the library chart to
+   `oci://ghcr.io/qbolliet/charts/armature-pipeline`.
+
+The package, the library chart and the reusable workflows share one version: a project
+upgrades them together.
+
+The `RELEASE_PLEASE_TOKEN` secret (a fine-grained personal access token with *contents* and
+*pull requests* write access on this repository) is required: tags and pull requests created
+with `GITHUB_TOKEN` trigger no workflow.
