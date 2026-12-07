@@ -1,0 +1,42 @@
+# Byte-compiled / optimized files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Environments
+.venv/
+venv/
+.env
+.env.*
+
+# Test, coverage and type-checking caches
+.pytest_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+.import_linter_cache/
+
+# Documentation site (mkdocs)
+/site/
+
+# Helm: dependencies downloaded by `helm dependency build`, packaged charts
+helm/**/charts/
+helm/tests/example/Chart.lock
+*.tgz
+
+# Journaux écrits par dt-ducklake-manager (tests, exécutions locales)
+logs/
+
+# Local tooling
+.claude/
+.idea/
+.vscode/
