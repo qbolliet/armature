@@ -1,0 +1,31 @@
+name: release-please
+
+# Release du paquet et de la bibliothèque Helm : release-please tient à jour une PR de
+# release (version du pyproject, des Chart.yaml et CHANGELOG.md) ; sa fusion crée le tag
+# `vX.Y.Z` et la release GitHub, et le tag déclenche la publication OCI du chart.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+# Pas d'annulation : une release en cours n'est jamais interrompue
+concurrency:
+  group: release-please-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      # Jeton personnel RELEASE_PLEASE_TOKEN à la place de GITHUB_TOKEN : une PR ou un tag
+      # créés avec GITHUB_TOKEN ne déclenchent aucun workflow (CI de la PR de release,
+      # publication du chart sur tag)
+      - uses: googleapis/release-please-action@v5
+        with:
+          config-file: .release-please-config.json
+          manifest-file: .release-please-manifest.json
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}

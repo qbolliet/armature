@@ -2,7 +2,23 @@ name: reusable-image
 
 # Image d'un projet construit sur armature : construction (Buildx, cache GitHub Actions)
 # et publication sur ghcr.io. Le SHA du commit est toujours passé en argument de build
-# (GIT_SHA). L'appelant accorde `packages: write`.
+# (GIT_SHA).
+#
+# Appel depuis un autre dépôt (épinglé sur un tag d'armature) :
+#
+#   permissions:
+#     contents: read
+#     packages: write
+#   jobs:
+#     image:
+#       uses: qbolliet/armature/.github/workflows/reusable-image.yml@vX.Y.Z
+#       with:
+#         image-name: ghcr.io/<propriétaire>/<projet>
+#       secrets: inherit
+#
+# Le workflow ne déclare aucune permission : il hérite du jeton de l'appelant
+# (`packages: write` pour publier sur ghcr.io avec GITHUB_TOKEN).
+
 on:
   workflow_call:
     inputs:
@@ -39,10 +55,6 @@ on:
         description: Publication de l'image (sinon construction seule)
         type: boolean
         default: true
-
-permissions:
-  contents: read
-  packages: write
 
 jobs:
   build-and-push:

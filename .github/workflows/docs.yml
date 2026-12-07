@@ -1,0 +1,33 @@
+name: docs
+
+# Site du socle (concepts, guides, contrat plateforme, référence de l'API) construit par le
+# workflow réutilisable des projets et publié sur GitHub Pages depuis `main`.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "docs/**"
+      - "mkdocs.yml"
+      - "armature/**"
+      - ".github/workflows/docs.yml"
+      - ".github/workflows/reusable-docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  docs:
+    uses: ./.github/workflows/reusable-docs.yml
+    with:
+      # Extra `docs` (plugin) et groupe `docs` (mkdocstrings du site du socle)
+      uv-args: --extra docs --group docs
+      deploy: ${{ github.ref == 'refs/heads/main' }}
+    secrets: inherit

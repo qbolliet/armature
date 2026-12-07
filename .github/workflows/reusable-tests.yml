@@ -2,6 +2,23 @@ name: reusable-tests
 
 # Tests d'un projet construit sur armature : synchronisation de l'environnement (uv.lock),
 # contrats d'import, pytest, données du DAG Argo et copies du socle dans les charts à jour.
+#
+# Appel depuis un autre dépôt (épinglé sur un tag d'armature) :
+#
+#   permissions:
+#     contents: read
+#   jobs:
+#     tests:
+#       uses: qbolliet/armature/.github/workflows/reusable-tests.yml@vX.Y.Z
+#       with:
+#         uv-args: --group dev --extra mlflow
+#         kedro-namespace: <namespace>
+#         chart-sync: helm/<projet>-pipeline
+#       secrets: inherit
+#
+# Le workflow ne déclare aucune permission : il hérite du jeton de l'appelant, qui doit
+# accorder au moins `contents: read`.
+
 on:
   workflow_call:
     inputs:
@@ -33,9 +50,6 @@ on:
         description: Charts backend dont les copies du socle sont contrôlées (`armature chart sync --check`), séparés par des espaces
         type: string
         default: ""
-
-permissions:
-  contents: read
 
 jobs:
   tests:

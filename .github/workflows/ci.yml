@@ -1,0 +1,70 @@
+name: ci
+
+# Tests du dépôt : suite complète (projet jouet et maintenance DuckLake compris), contrats
+# d'import et copies du socle dans le chart d'exemple, par le workflow réutilisable que
+# les projets appellent ; import du cœur du paquet sans aucun extra.
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    uses: ./.github/workflows/reusable-tests.yml
+    with:
+      python-version: "3.13"
+      uv-args: --group dev --all-extras
+      lint-imports: true
+      chart-sync: helm/tests/example
+    secrets: inherit
+
+  # Cœur importable sans extras : MLflow, rapports et documentation restent facultatifs
+  bare-imports:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+
+      # Dépendances de base seules, résolues par uv.lock (sources git de statflows et de
+      # dt-ducklake-manager comprises) : ni extra, ni groupe de développement
+      - name: Installation sans extras
+        run: uv sync --frozen --no-dev
+
+      - name: Import du cœur
+        env:
+          KEDRO_DISABLE_TELEMETRY: "true"
+        run: |
+          uv run --no-sync python - <<'PY'
+          import importlib
+
+          # Modules utilisables sans extra : accès DuckLake, fraîcheur, service, étapes,
+          # suivi (MLflow chargé à la demande), verrou, parallélisme, rendu Argo, console
+          for name in (
+              "armature",
+              "armature.ducklake",
+              "armature.freshness",
+              "armature.serving",
+              "armature.steps",
+              "armature.steps.downloads",
+              "armature.steps.serving",
+              "armature.tracking",
+              "armature.methodology",
+              "armature.parallel",
+              "armature.deploy",
+              "armature.cli",
+          ):
+              importlib.import_module(name)
+          print("imports OK")
+          PY

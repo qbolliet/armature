@@ -1,8 +1,28 @@
 name: reusable-docs
 
 # Site de documentation d'un projet construit sur armature (mkdocs et plugin `armature` :
-# pages générées injectées à la construction) publié sur GitHub Pages. L'appelant accorde
-# `pages: write` et `id-token: write`, et fixe la concurrence de la publication.
+# pages générées injectées à la construction) publié sur GitHub Pages (source « GitHub
+# Actions » dans les réglages Pages du dépôt appelant, environnement `github-pages`).
+#
+# Appel depuis un autre dépôt (épinglé sur un tag d'armature) :
+#
+#   permissions:
+#     contents: read
+#     pages: write
+#     id-token: write
+#   concurrency:
+#     group: pages
+#     cancel-in-progress: false
+#   jobs:
+#     docs:
+#       uses: qbolliet/armature/.github/workflows/reusable-docs.yml@vX.Y.Z
+#       with:
+#         deploy: ${{ github.ref == 'refs/heads/main' }}
+#       secrets: inherit
+#
+# Le workflow ne déclare aucune permission : il hérite du jeton de l'appelant
+# (`pages: write` et `id-token: write` pour publier).
+
 on:
   workflow_call:
     inputs:
@@ -18,11 +38,6 @@ on:
         description: Publication sur GitHub Pages (sinon construction et artefact seuls)
         type: boolean
         default: true
-
-permissions:
-  contents: read
-  pages: write
-  id-token: write
 
 jobs:
   build:
