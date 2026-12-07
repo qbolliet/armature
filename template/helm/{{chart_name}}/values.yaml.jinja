@@ -1,0 +1,57 @@
+# Valeurs du chart backend de {{ project_name }}. Le dépôt plateforme les complète par
+# environnement (`deploy/platform/values-cloud.yaml`) : tag d'image, version d'Argo, Secrets.
+# Le schéma `values.schema.json` (copié par `armature chart sync`) les valide au rendu.
+
+# Environnement Kedro rendu : le DAG lu est `files/dag-<kedroEnv>.yaml`
+kedroEnv: cloud
+# Préfixe des labels et annotations propres au projet
+labelPrefix: {{ resource_prefix }}
+image:
+  repository: {{ image_name }}
+  # Version déployée : fixée par l'environnement (promotion par PR du dépôt plateforme)
+  tag: latest
+  pullPolicy: IfNotPresent
+workflow:
+  # Nom du WorkflowTemplate, préfixe des CronWorkflow
+  name: {{ resource_prefix }}
+  # Commande des pods (module exécutable du projet)
+  command: ["python", "-m", "{{ package_name }}"]
+  # Tâches simultanées d'un workflow
+  parallelism: 4
+  # Conservation des workflows terminés (secondes)
+  ttlSecondsAfterSuccess: 604800
+  ttlSecondsAfterFailure: 1209600
+  podGC: OnPodSuccess
+  # Forçage ponctuel (`argo submit --from workflowtemplate/… -p force-steps=forecasts`) :
+  # étapes recalculées et séries visées (`;` entre deux valeurs), vides par défaut
+  parameters:
+    - name: force-steps
+      value: ""
+    - name: force-series
+      value: ""
+  kedroParams: "{% raw %}runtime.FORCE_STEPS={{workflow.parameters.force-steps}},runtime.FORCE_SCOPE.SERIES={{workflow.parameters.force-series}}{% endraw %}"
+# Planification : fuseau des cron et politique de chevauchement de deux exécutions
+schedules:
+  timezone: UTC
+  concurrencyPolicy: Forbid
+  suspend: false
+# Version du contrôleur Argo Workflows : explicite, aucune découverte sur le cluster
+argo:
+  version: "3.6"
+serviceAccount:
+  create: true
+  name: {{ resource_prefix }}-workflow
+# Secrets fournis par la plateforme (jamais créés à partir d'une valeur versionnée)
+postgres:
+  existingSecret: {{ resource_prefix }}-postgres-credentials
+mlflow:
+  existingSecret: {{ resource_prefix }}-mlflow-credentials
+extraSecretEnvFrom:
+  - {{ resource_prefix }}-s3-credentials
+{%- if use_statflows_downloads %}
+  - {{ resource_prefix }}-api-credentials
+{%- endif %}
+# Contrôle de pré-vol (hook PreSync d'ArgoCD, `helm test`) : variables, MLflow, PostgreSQL, S3
+preflight:
+  enabled: true
+  s3Path: "s3://{{ s3_bucket }}/{{ resource_prefix }}/"

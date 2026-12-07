@@ -1,0 +1,36 @@
+# Application ArgoCD du backend de forecast-toy, environnement `cloud`.
+# À reporter dans le dépôt plateforme (`apps/forecast-toy/application.yaml`) ; le chart
+# vient du registre OCI du projet, les valeurs d'environnement du dépôt plateforme (`$values`).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: forecast-toy-pipeline-cloud
+  namespace: argocd
+  # Aucun finaliseur de suppression en cascade : supprimer l'Application ne détruit ni les
+  # workflows en cours ni l'historique des runs
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: forecast-toy
+  sources:
+    # Chart backend publié par le projet (registre OCI, sans préfixe oci://)
+    - repoURL: ghcr.io/example-org/charts
+      chart: forecast-toy-pipeline
+      # Promotion d'une version : une PR change cette ligne et `image.tag` des valeurs
+      targetRevision: 0.1.0
+      helm:
+        # Nom de release explicite : noms de ressources stables si l'Application est renommée
+        releaseName: forecast-toy-pipeline
+        valueFiles:
+          - $values/apps/forecast-toy/values-cloud.yaml
+    # Dépôt plateforme : valeurs d'environnement (adresse à remplacer)
+    - repoURL: https://github.com/example-org/platform.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false

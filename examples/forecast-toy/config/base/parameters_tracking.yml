@@ -1,0 +1,35 @@
+# Suivi d'exécution : rapport de run de chaque tâche et contrôles déclaratifs.
+tracking:
+  # Métriques système du pod (CPU, mémoire) dans le run MLflow
+  SYSTEM_METRICS:
+    ENABLED: true
+    SAMPLING_SECONDS: 30
+  # Rapport de run : description MLflow et artefact HTML
+  REPORT:
+    HTML: true
+    PLOTLY_JS: cdn
+    MAX_DESCRIPTION_CHARS: 7500
+    MAX_TABLE_ROWS: 50
+    MAX_FAILURES_LISTED: 20
+  # Lien vers le workflow dans l'interface Argo ({workflow_id} remplacé), null sans lien
+  LINKS:
+    ARGO_WORKFLOW: null
+  # Contrôles par nœud (motifs acceptés) : la métrique comparée au seuil par l'opérateur ;
+  # `error` marque le run en échec de santé, `warning` en alerte ; une métrique absente
+  # (rien recalculé) donne un contrôle ignoré
+  CHECKS:
+    simulate_series:
+      - {metric: freshness/units_candidates, op: ">", threshold: 0, severity: error, label: Séries déclarées}
+    fit_forecasts:
+      - {metric: freshness/units_candidates, op: ">", threshold: 0, severity: error, label: Séries observées}
+      - {metric: forecasts/holdout/mase_max, op: "<=", threshold: 2.0, severity: warning, label: Pire MASE sur l’échantillon retenu}
+    publish_serving:
+      - {metric: serving/forecasts/rows, op: ">", threshold: 0, severity: error, label: Prévisions publiées}
+  # Runs orphelins (pod tué) clos par la maintenance de fin de workflow
+  STALE_RUNS:
+    EXPERIMENTS:
+      - forecast-toy-01-series
+      - forecast-toy-02-forecasts
+      - forecast-toy-03-serving
+    MIN_AGE_MINUTES: 0
+    DESCRIPTION: Run interrompu (pod arrêté avant la fin de la tâche), clos par la maintenance.

@@ -1,0 +1,36 @@
+# Application ArgoCD du backend de {{ project_name }}, environnement `cloud`.
+# À reporter dans le dépôt plateforme (`apps/{{ project_name }}/application.yaml`) ; le chart
+# vient du registre OCI du projet, les valeurs d'environnement du dépôt plateforme (`$values`).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ chart_name }}-cloud
+  namespace: argocd
+  # Aucun finaliseur de suppression en cascade : supprimer l'Application ne détruit ni les
+  # workflows en cours ni l'historique des runs
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ resource_prefix }}
+  sources:
+    # Chart backend publié par le projet (registre OCI, sans préfixe oci://)
+    - repoURL: ghcr.io/{{ github_owner }}/charts
+      chart: {{ chart_name }}
+      # Promotion d'une version : une PR change cette ligne et `image.tag` des valeurs
+      targetRevision: 0.1.0
+      helm:
+        # Nom de release explicite : noms de ressources stables si l'Application est renommée
+        releaseName: {{ chart_name }}
+        valueFiles:
+          - $values/apps/{{ project_name }}/values-cloud.yaml
+    # Dépôt plateforme : valeurs d'environnement (adresse à remplacer)
+    - repoURL: https://github.com/{{ github_owner }}/platform.git
+      targetRevision: main
+      ref: values
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false

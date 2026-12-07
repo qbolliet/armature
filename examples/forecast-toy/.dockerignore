@@ -1,0 +1,17 @@
+.git
+.github
+.venv
+.env
+.env.*
+**/__pycache__
+.pytest_cache
+.ruff_cache
+config/local/
+tests/
+docs/
+site/
+helm/
+deploy/
+data/
+logs/
+mlruns/

@@ -1,0 +1,22 @@
+# Environnement `test` : MLflow sur fichiers sous la racine de test, sauf serveur désigné
+# par `MLFLOW_TRACKING_URI` (MLflow 3 exige `MLFLOW_ALLOW_FILE_STORE=true` pour un magasin
+# fichier ; sans lui, le suivi est ignoré avec un avertissement, jamais bloquant).
+server:
+  mlflow_tracking_uri: ${ {{- kedro_namespace }}.env:MLFLOW_TRACKING_URI,${ {{- kedro_namespace }}.test_root:mlruns}}
+
+tracking:
+  disable_tracking:
+    pipelines: []
+  experiment:
+    name: ${ {{- kedro_namespace }}.env:MLFLOW_EXPERIMENT_NAME,{{ resource_prefix }}-test}
+    restore_if_deleted: true
+  run:
+    id: null
+    name: ${ {{- kedro_namespace }}.env:WORKFLOW_ID,test}
+    nested: true
+  params:
+    dict_params:
+      flatten: true
+      recursive: true
+      sep: "."
+    long_params_strategy: truncate

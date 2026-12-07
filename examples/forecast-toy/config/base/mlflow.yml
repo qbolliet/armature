@@ -1,0 +1,25 @@
+# Suivi MLflow (kedro-mlflow, gardé par armature : un serveur absent ou en panne n'arrête
+# jamais un run). Le résolveur `forecast.env` ne lit que les variables du suivi
+# posées par le rendu Argo ; les identifiants du serveur restent dans les credentials.
+server:
+  # Absent : aucun suivi, simple avertissement
+  mlflow_tracking_uri: ${forecast.env:MLFLOW_TRACKING_URI,null}
+
+tracking:
+  disable_tracking:
+    pipelines: []
+  experiment:
+    # Expérience de la tâche Argo (préfixée par le projet), sinon expérience locale
+    name: ${forecast.env:MLFLOW_EXPERIMENT_NAME,forecast-toy-local}
+    restore_if_deleted: true
+  run:
+    id: null
+    # Run nommé par le workflow Argo
+    name: ${forecast.env:WORKFLOW_ID,local}
+    nested: true
+  params:
+    dict_params:
+      flatten: true
+      recursive: true
+      sep: "."
+    long_params_strategy: truncate

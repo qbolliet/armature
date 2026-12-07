@@ -1,0 +1,18 @@
+# Valeurs du backend de forecast-toy dans l'environnement `cloud` du dépôt plateforme
+# (`apps/forecast-toy/values-cloud.yaml`). Elles complètent `values.yaml` du chart.
+kedroEnv: cloud
+image:
+  repository: ghcr.io/example-org/forecast-toy
+  # Même version que `targetRevision` de l'Application
+  tag: "0.1.0"
+argo:
+  # Version du contrôleur Argo Workflows du cluster
+  version: "3.6"
+postgres:
+  existingSecret: forecast-toy-postgres-credentials
+mlflow:
+  existingSecret: forecast-toy-mlflow-credentials
+extraSecretEnvFrom:
+  - forecast-toy-s3-credentials
+preflight:
+  s3Path: "s3://example-bucket/forecast-toy/"

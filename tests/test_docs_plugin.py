@@ -41,6 +41,7 @@ def site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         "      namespace: example\n"
         "      source_dir: conf/base\n"
         "      kedro_viz: false\n"
+        "      pages: [configuration]\n"
         "nav:\n"
         "  - Accueil: index.md\n"
         "  - Paramètres: configuration.md\n",

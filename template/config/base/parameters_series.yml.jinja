@@ -1,0 +1,62 @@
+# Séries du projet : {% if use_statflows_downloads %}téléchargées par statflows{% else %}simulées (jeu jouet déterministe){% endif %}.
+series:
+  # Table des observations (`series`, `TIME_PERIOD`, `OBS_VALUE`) : même emplacement
+  # que `series.observations` du catalogue
+  LOCATION:
+    dbname: {{ db_prefix }}_series
+    catalog_alias: series
+{%- if use_statflows_downloads %}
+    # Schéma écrit par statflows : identifiant du dataflow nettoyé
+    schema: SERIES
+{%- else %}
+    schema: observations
+{%- endif %}
+    bucket: {{ s3_bucket }}
+    data_path: {{ resource_prefix }}/datasets/series/
+{%- if use_statflows_downloads %}
+  # Téléchargement incrémental (`run_download`) : requêtes, registre de statflows et seuil
+  # d'échec. Remplacer le dataflow et les dimensions par la requête réelle du fournisseur.
+  DOWNLOAD:
+    DATAFLOW: SERIES
+    PROVIDER: {{ statflows_provider }}
+    # Requêtes du fournisseur (champs de sa classe de requête statflows)
+    QUERIES:
+      - dataflow: SERIES
+{%- if statflows_provider == "oecd" %}
+        agency: EXAMPLE.AGENCY
+{%- endif %}
+        dimensions: {series: [S01, S02, S03]}
+        start_period: "2015-Q1"
+    # Plafond du nombre de requêtes (null : aucun)
+    parameters:
+      SERIES: {max_queries: null}
+    DOWNLOADS:
+      SERIES:
+        PATHS:
+          STRUCTURES_PATH: {{ resource_prefix }}/state/downloads/structures.json
+          LAST_DOWNLOAD_PATH: {{ resource_prefix }}/state/downloads/last_download.json
+        # Dernières observations demandées à chaque mise à jour (null : toutes)
+        N_LAST_OBSERVATIONS: null
+        MAX_RUNTIME: {WEEKS: 0, DAYS: 0, HOURS: 2, MINUTES: 0, SECONDS: 0}
+        BUCKET: {{ s3_bucket }}
+        # Part de requêtes en échec au-delà de laquelle la tâche échoue
+        MAX_ERROR_RATIO: 0.2
+    TRACKING:
+      LOG_ARTIFACTS: true
+{%- else %}
+  # Registre de fraîcheur de la simulation (même gabarit que `state.series`)
+  REGISTRY:
+    PATH_TEMPLATE: "{{ resource_prefix }}/state/series/{series}.json"
+    BUCKET: {{ s3_bucket }}
+  # Simulation : niveau, tendance par période, motif saisonnier, écart-type du bruit
+  SIMULATION:
+    # Même fréquence que `forecasts.FREQUENCY`
+    FREQUENCY: Q
+    START: "2015-Q1"
+    N_PERIODS: 40
+    SEED: 20240101
+    SERIES:
+      S01: {LEVEL: 100.0, TREND: 0.8, SEASONALITY: [2.0, -1.0, 3.0, -4.0], NOISE: 1.0}
+      S02: {LEVEL: 50.0, TREND: -0.2, SEASONALITY: [0.5, 0.5, -0.5, -0.5], NOISE: 0.5}
+      S03: {LEVEL: 200.0, TREND: 1.5, SEASONALITY: [5.0, 0.0, -5.0, 0.0], NOISE: 2.0}
+{%- endif %}

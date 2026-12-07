@@ -1,0 +1,37 @@
+# Configuration du rendu Argo (`kedro forecast render-argo`).
+#
+# Les clés `namespace`, `deployment` et `machine_types` suivent le schéma d'argo-kedro ;
+# le bloc `workflow` est propre au socle. Ce qui relève du déploiement (tag d'image,
+# namespace, compte de service, délais, parallélisme) vit dans les valeurs du chart, pas ici.
+
+# Namespace et image d'argo-kedro (exigés par son schéma, non lus par le rendu du chart)
+namespace: forecast-toy
+deployment:
+  image: ghcr.io/example-org/forecast-toy
+  tag: latest
+  target_platform: linux/amd64
+  context: ./
+  dockerfile: docker/Dockerfile
+
+# Jeux de données en mémoire seulement à l'intérieur d'une tâche fusionnée
+runner:
+  use_memory_datasets: true
+
+# Types de machine des tâches (mémoire en Gio, stockage éphémère en Gio)
+machine_types:
+  small: {mem: 2, cpu: 1, num_gpu: 0, emph_storage: 5}
+  compute: {mem: 4, cpu: 2, num_gpu: 0, emph_storage: 10}
+default_machine_type: small
+
+workflow:
+  # Chart backend lisant les DAG rendus (dossier `helm/<chart>/files`)
+  chart: forecast-toy-pipeline
+  # Environnements Kedro rendus : un fichier `dag-<env>.yaml` chacun
+  chart_environments: [cloud]
+  # Tentatives sur erreur d'infrastructure, par motif de nom de nœud
+  retries:
+    default: 1
+  # Points d'entrée planifiés : tag des nœuds exécutés et cron (fuseau des valeurs du chart)
+  entry_points:
+    monthly: {tag: cadence.monthly, schedule: "0 6 5 * *"}
+    quarterly: {tag: cadence.quarterly, schedule: "0 6 10 1,4,7,10 *"}

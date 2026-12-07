@@ -1,0 +1,13 @@
+# Paramètres d'exécution, posés par le workflow Argo (`--params`) ou à la main.
+runtime:
+  # Processus de calcul : entier, ou null pour NUM_CPU (posé par Argo) ou le nombre de CPU
+  N_JOBS: 1
+  # Forçage ponctuel : étapes (`series,forecasts` ou `all`), séparées par `,` ou `;`
+  # (`;` dans `--params`)
+  FORCE_STEPS: ""
+  # Forçage restreint à des métriques ou des méthodes des étapes forcées
+  FORCE_METRICS: ""
+  FORCE_METHODS: ""
+  # Périmètre du forçage : séries (`S01,S02`), vide pour toutes
+  FORCE_SCOPE:
+    SERIES: ""

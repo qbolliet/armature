@@ -1,0 +1,17 @@
+[importlinter]
+root_package = forecast_toy
+include_external_packages = True
+
+# La méthodologie (modèles, mesures d'exactitude) se teste et se relit seule : elle ne
+# dépend ni de l'orchestration, ni du suivi, ni du socle
+[importlinter:contract:methodology]
+name = La méthodologie ne dépend ni de Kedro, ni de MLflow, ni du socle
+type = forbidden
+source_modules =
+    forecast_toy.models
+forbidden_modules =
+    kedro
+    argo_kedro
+    mlflow
+    armature
+    statflows

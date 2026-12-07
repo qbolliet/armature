@@ -392,6 +392,30 @@ def _render_section(section: ParameterSection) -> List[str]:
     return output
 
 
+# Rendu Markdown de plusieurs sections
+def render_sections(sections: Sequence[ParameterSection]) -> List[str]:
+    """Render sections as headings, comments and tables, in order.
+
+    Used for the parameter reference page and for any other commented YAML
+    file shown in the documentation site (values of a Helm chart).
+
+    Args:
+        sections: Sections read by :func:`read_sections`.
+
+    Returns:
+        The Markdown lines of all the sections.
+
+    Examples:
+        >>> row = ParameterRow("x.limit", "3", "Seuil", False, 1)
+        >>> render_sections([ParameterSection("p.yml", "x", [], [row])])[0]
+        '### `x`'
+    """
+    lines: List[str] = []
+    for section in sections:
+        lines.extend(_render_section(section))
+    return lines
+
+
 # Construction de la page
 def build_configuration_page(
     source_dir: Path,

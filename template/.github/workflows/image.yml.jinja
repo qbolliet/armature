@@ -1,0 +1,21 @@
+name: image
+
+# Image du backend publiée sur GHCR : `sha-<court>` à chaque push, branche, `latest` sur la
+# branche par défaut, version sémantique sur tag.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    uses: {{ armature_slug }}/.github/workflows/reusable-image.yml@v{{ armature_version }}
+    with:
+      image-name: {{ image_name }}
+      dockerfile: docker/Dockerfile
+    secrets: inherit

@@ -1,0 +1,3 @@
+# Environnement des pods : tous les CPU du pod (NUM_CPU, posé par le rendu Argo).
+runtime:
+  N_JOBS: null

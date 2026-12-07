@@ -18,6 +18,8 @@ plugin mkdocs. Les projets l'importent ; il n'importe aucun projet.
 | `tests/` | suite de tests, projet Kedro jouet compris |
 | `docs/` | site mkdocs, en français (référence de l'API exceptée) |
 | `.github/workflows/` | workflows réutilisables (`reusable-*.yml`) et CI du dépôt |
+| `copier.yml`, `template/` | template copier d'un projet backend (ce que le projet modifie) |
+| `examples/forecast-toy/` | projet généré par le template, avec ses fichiers d'amorçage |
 
 ## Règle « aucun nom de domaine »
 
@@ -55,6 +57,18 @@ sa motivation et les valeurs attendues à l'endroit où elles servent.
 | Chart backend | dépendance `armature-pipeline`, gabarits d'une ligne `(dict "root" $ "values" .Values "dag" …)`, copies tenues par `armature chart sync` |
 | Frontend | **aucun** : chart applicatif du projet ou frontend mutualisé de la plateforme |
 
+## Template et exemple
+
+- Règle de partage : ce qu'un projet modifie vit dans `template/`, ce qu'il ne modifie pas
+  vit dans le paquet. Les pages génériques du site viennent du plugin (marqueur `"armature:"`
+  de `nav`) et ne sont jamais générées dans `docs/`.
+- `examples/forecast-toy` est le rendu exact du template : toute modification de `template/`
+  se reporte par `UPDATE_EXAMPLE=1 uv run pytest tests/template/test_example_freshness.py`,
+  puis les commandes d'amorçage dans l'exemple (`uv lock`, `render-argo`, `chart sync`,
+  `methodology check`).
+- Les noms de sources réelles ne figurent que dans la page `docs/examples/gdp-forecast.md`,
+  hors alias de fournisseur de statflows (question `statflows_provider` du template).
+
 ## Conventions de code
 
 ### Style et typage
@@ -83,6 +97,9 @@ sa motivation et les valeurs attendues à l'endroit où elles servent.
 - Les tests Helm cherchent `helm` dans `HELM_BIN`, puis le `PATH`, puis `wsl -e helm` ; sans
   Helm, ils sont ignorés.
 - Une sortie de référence (`golden/`) ne change qu'avec le code qui la produit.
+- Les aides du template (`snapshot_template`, `render_project`, `ANSWER_SETS`) vivent dans
+  `tests/conftest.py`. Le smoke du template (marqueur `template`, exclu par défaut, réseau,
+  Helm et kubeconform requis) se lance par `uv run pytest -m template`.
 
 ## Contrôles avant de rendre la main
 
@@ -92,6 +109,7 @@ uv run lint-imports
 uv run armature chart sync --check helm/tests/example
 uv run mkdocs build --strict
 helm lint helm/armature-pipeline && helm dependency build helm/tests/example && helm lint helm/tests/example
+uv run pytest -m template   # si `copier.yml`, `template/` ou le socle utilisé par les projets change
 ```
 
 ## Git

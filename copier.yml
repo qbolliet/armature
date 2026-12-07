@@ -1,0 +1,270 @@
+# Template copier d'un projet backend construit sur armature.
+#
+#   copier copy --trust gh:qbolliet/armature mon-projet
+#
+# Le template ne couvre que le backend (pipeline Kedro, DAG Argo, suivi, fraîcheur,
+# publication de service, chart backend, fragment du dépôt plateforme) : un frontend est
+# ajouté par le projet. Ce que le projet modifie est généré ici ; ce qu'il ne modifie pas
+# vit dans le paquet `armature` (chart bibliothèque, pages génériques du site, commandes).
+
+_subdirectory: template
+_templates_suffix: .jinja
+_answers_file: .copier-answers.yml
+_min_copier_version: "9.4"
+_exclude:
+  - "__pycache__"
+  - "*.pyc"
+
+# Seule tâche, sans accès réseau : dépôt git créé à la copie (`copier update` en a besoin),
+# sauf si la destination est déjà dans un dépôt (exemple du dépôt armature)
+_tasks:
+  - command:
+      - "{{ _copier_python }}"
+      - "-c"
+      - >-
+        import subprocess;
+        inside = subprocess.run(['git', 'rev-parse', '--is-inside-work-tree'], capture_output=True).returncode == 0;
+        inside or subprocess.run(['git', 'init', '-q'], check=True)
+    when: "{{ _copier_operation == 'copy' }}"
+
+_message_after_copy: |
+  Projet {{ project_name }} généré. Amorçage (accès réseau requis pour uv) :
+
+    cd {{ _copier_conf.dst_path }}
+    uv lock && uv sync --all-extras
+    uv run kedro {{ kedro_namespace }} render-argo
+    uv run armature chart sync helm/{{ project_name }}-pipeline
+    uv run kedro {{ kedro_namespace }} methodology lock
+    uv run pytest
+
+  Puis commiter le tout, fichiers rendus compris (DAG du chart, copies du socle, verrou).
+
+_message_after_update: |
+  Mise à jour appliquée. Régénérer les fichiers rendus puis vérifier :
+
+    uv lock && uv sync --all-extras
+    uv run kedro {{ kedro_namespace }} render-argo
+    uv run armature chart sync helm/{{ project_name }}-pipeline
+    uv run kedro {{ kedro_namespace }} methodology check
+    uv run pytest
+
+# ──────────────────────────────────────────────────────────────────────
+# Identité du projet
+# ──────────────────────────────────────────────────────────────────────
+
+project_name:
+  type: str
+  help: Nom du projet (minuscules, chiffres et tirets), préfixe du chart `<projet>-pipeline`
+  default: example-pipeline
+  validator: >-
+    {%- set allowed = "abcdefghijklmnopqrstuvwxyz0123456789-" -%}
+    {%- if not project_name
+          or project_name | list | reject("in", allowed) | list | length > 0
+          or project_name[0] not in "abcdefghijklmnopqrstuvwxyz"
+          or project_name.endswith("-") or "--" in project_name -%}
+    Nom invalide : minuscules, chiffres et tirets simples, commençant par une lettre.
+    {%- endif -%}
+
+package_name:
+  type: str
+  help: Paquet Python du projet (identifiant en minuscules)
+  default: "{{ project_name | replace('-', '_') }}"
+  validator: >-
+    {%- set keywords = ["false", "none", "true", "and", "as", "assert", "async", "await",
+                        "break", "class", "continue", "def", "del", "elif", "else", "except",
+                        "finally", "for", "from", "global", "if", "import", "in", "is",
+                        "lambda", "nonlocal", "not", "or", "pass", "raise", "return", "try",
+                        "while", "with", "yield", "match", "case", "type"] -%}
+    {%- set reserved = ["armature", "kedro", "mlflow", "argo_kedro", "statflows", "tests",
+                        "test", "docs", "config", "helm", "deploy", "docker", "site", "build"] -%}
+    {%- if not package_name.isidentifier() or package_name != package_name.lower()
+          or package_name.startswith("_") -%}
+    Nom de paquet invalide : identifiant Python en minuscules (lettres, chiffres, `_`), sans `_` initial.
+    {%- elif package_name in keywords or package_name in reserved -%}
+    Nom de paquet réservé (mot-clé Python ou paquet utilisé par le projet) : {{ package_name }}.
+    {%- endif -%}
+
+kedro_namespace:
+  type: str
+  help: Groupe des commandes du projet (`kedro <namespace> …`) et préfixe de ses résolveurs
+  default: "{{ package_name }}"
+  validator: >-
+    {%- if not kedro_namespace.isidentifier() or kedro_namespace != kedro_namespace.lower() -%}
+    Namespace invalide : identifiant Python en minuscules.
+    {%- endif -%}
+
+github_owner:
+  type: str
+  help: Propriétaire GitHub du dépôt du projet (utilisateur ou organisation)
+  default: example-org
+
+image_name:
+  type: str
+  help: Image du backend
+  default: "ghcr.io/{{ github_owner }}/{{ project_name }}"
+
+python_version:
+  type: str
+  help: Version de Python
+  choices: ["3.13", "3.14"]
+  default: "3.13"
+
+resource_prefix:
+  type: str
+  help: >-
+    Préfixe des ressources partagées (Secrets, bases et rôles PostgreSQL, préfixe S3,
+    expériences MLflow, WorkflowTemplate) : unique dans le namespace du cluster
+  default: "{{ project_name }}"
+  validator: >-
+    {%- set allowed = "abcdefghijklmnopqrstuvwxyz0123456789-" -%}
+    {%- if not resource_prefix or resource_prefix | length > 40
+          or resource_prefix | list | reject("in", allowed) | list | length > 0
+          or resource_prefix[0] not in "abcdefghijklmnopqrstuvwxyz"
+          or resource_prefix.endswith("-") -%}
+    Préfixe invalide : 40 caractères au plus, minuscules, chiffres et tirets, commençant par une lettre.
+    {%- endif -%}
+
+s3_bucket:
+  type: str
+  help: Bucket S3 des données du projet (fichiers des catalogues DuckLake, registres)
+  default: example-bucket
+
+# ──────────────────────────────────────────────────────────────────────
+# Fonctionnalités du backend
+# ──────────────────────────────────────────────────────────────────────
+
+use_statflows_downloads:
+  type: bool
+  help: >-
+    Les séries sont-elles téléchargées par statflows (planificateur de requêtes et client
+    factice hors ligne en environnement `test`) plutôt que simulées ?
+  default: false
+
+statflows_provider:
+  type: str
+  help: Fournisseur statflows des séries (alias de `statflows.ClientFactory`)
+  choices: [eurostat, oecd]
+  default: eurostat
+  when: "{{ use_statflows_downloads }}"
+
+serving_reader:
+  type: bool
+  help: >-
+    Un frontend (tableau de bord) lit-il le catalogue de service ? Déclare le rôle
+    PostgreSQL `<préfixe>_reader` dans `deploy/platform/` ; aucun frontend n'est généré.
+  default: false
+
+frontend_url:
+  type: str
+  help: URL du frontend, citée par le site de documentation (vide si inconnue)
+  default: ""
+  when: "{{ serving_reader }}"
+
+entry_points:
+  type: yaml
+  help: >-
+    Points d'entrée planifiés : liste de {name, cron} (cron à cinq champs, fuseau des
+    valeurs du chart), par exemple [{name: monthly, cron: "0 6 5 * *"}]
+  default:
+    - name: monthly
+      cron: "0 6 5 * *"
+  validator: >-
+    {%- set bounds = [[0, 59], [0, 23], [1, 31], [1, 12], [0, 7]] -%}
+    {%- set ns = namespace(error="", names=[]) -%}
+    {%- if entry_points is string or entry_points is not sequence or entry_points | length == 0 -%}
+      {%- set ns.error = "Déclarer au moins un point d'entrée : liste de {name, cron}." -%}
+    {%- else -%}
+      {%- for entry in entry_points -%}
+        {%- if entry is not mapping or not entry.get("name") or not entry.get("cron") -%}
+          {%- set ns.error = ns.error or "Chaque point d'entrée a un nom (`name`) et un cron (`cron`)." -%}
+        {%- else -%}
+          {%- set name = entry["name"] | string -%}
+          {%- if not name.isidentifier() or name != name.lower() -%}
+            {%- set ns.error = ns.error or ("Nom de point d'entrée invalide : " ~ name ~ " (identifiant en minuscules).") -%}
+          {%- elif name in ns.names -%}
+            {%- set ns.error = ns.error or ("Point d'entrée déclaré deux fois : " ~ name ~ ".") -%}
+          {%- endif -%}
+          {%- set ns.names = ns.names + [name] -%}
+          {%- set fields = (entry["cron"] | string).split() -%}
+          {%- if fields | length != 5 -%}
+            {%- set ns.error = ns.error or ("Cron invalide pour " ~ name ~ " : cinq champs attendus (minute heure jour mois jour-de-semaine).") -%}
+          {%- else -%}
+            {%- for field in fields -%}
+              {%- set low = bounds[loop.index0][0] -%}
+              {%- set high = bounds[loop.index0][1] -%}
+              {%- for part in field.split(",") -%}
+                {%- set pieces = part.split("/") -%}
+                {%- set base = pieces[0] -%}
+                {%- if pieces | length > 2 or (pieces | length == 2 and (not pieces[1].isdigit() or pieces[1] | int == 0)) -%}
+                  {%- set ns.error = ns.error or ("Cron invalide pour " ~ name ~ " : pas `" ~ part ~ "`.") -%}
+                {%- elif base == "*" -%}
+                {%- elif "-" in base -%}
+                  {%- set ends = base.split("-") -%}
+                  {%- if ends | length != 2 or not ends[0].isdigit() or not ends[1].isdigit()
+                        or ends[0] | int < low or ends[1] | int > high or ends[0] | int > ends[1] | int -%}
+                    {%- set ns.error = ns.error or ("Cron invalide pour " ~ name ~ " : intervalle `" ~ base ~ "` hors de " ~ low ~ "-" ~ high ~ ".") -%}
+                  {%- endif -%}
+                {%- elif not base.isdigit() or base | int < low or base | int > high -%}
+                  {%- set ns.error = ns.error or ("Cron invalide pour " ~ name ~ " : valeur `" ~ base ~ "` hors de " ~ low ~ "-" ~ high ~ ".") -%}
+                {%- endif -%}
+              {%- endfor -%}
+            {%- endfor -%}
+          {%- endif -%}
+        {%- endif -%}
+      {%- endfor -%}
+    {%- endif -%}
+    {{- ns.error -}}
+
+# ──────────────────────────────────────────────────────────────────────
+# Socle
+# ──────────────────────────────────────────────────────────────────────
+
+armature_version:
+  type: str
+  help: Version d'armature (paquet, workflows réutilisables, chart bibliothèque)
+  default: "0.1.0" # x-release-please-version
+
+armature_path:
+  type: str
+  help: >-
+    Développement du socle seulement : chemin d'un checkout local d'armature (relatif au
+    projet) utilisé à la place de la version publiée. Laisser vide.
+  default: ""
+
+# Valeurs dérivées, jamais demandées
+armature_repository:
+  type: str
+  default: https://github.com/qbolliet/armature
+  when: false
+
+armature_charts:
+  type: str
+  default: oci://ghcr.io/qbolliet/charts
+  when: false
+
+armature_slug:
+  type: str
+  default: "{{ armature_repository | replace('https://github.com/', '') }}"
+  when: false
+
+chart_name:
+  type: str
+  default: "{{ project_name }}-pipeline"
+  when: false
+
+# Préfixe des bases et rôles PostgreSQL : pas de tiret dans un identifiant SQL non cité
+db_prefix:
+  type: str
+  default: "{{ resource_prefix | replace('-', '_') }}"
+  when: false
+
+test_root_env:
+  type: str
+  default: "{{ package_name | upper }}_TEST_ROOT"
+  when: false
+
+# Étape d'entrée des séries : téléchargement ou simulation
+input_step:
+  type: str
+  default: "{{ 'downloads' if use_statflows_downloads else 'series' }}"
+  when: false

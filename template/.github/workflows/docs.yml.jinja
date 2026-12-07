@@ -1,0 +1,28 @@
+name: docs
+
+# Site du projet : pages de `docs/` et pages génériques injectées par le plugin mkdocs
+# d'armature (configuration, catalogue, cadences et DAG, valeurs du chart, liens, kedro-viz),
+# construit en mode strict et publié sur GitHub Pages depuis `main`.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: ["docs/**", "mkdocs.yml", "config/**", "{{ package_name }}/**", "helm/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-{% raw %}${{ github.ref }}{% endraw %}
+  cancel-in-progress: false
+
+jobs:
+  site:
+    uses: {{ armature_slug }}/.github/workflows/reusable-docs.yml@v{{ armature_version }}
+    with:
+      uv-args: --extra docs
+      deploy: {% raw %}${{ github.ref == 'refs/heads/main' }}{% endraw %}
+    secrets: inherit

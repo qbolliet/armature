@@ -1,7 +1,8 @@
 name: docs
 
-# Site du socle (concepts, guides, contrat plateforme, référence de l'API) construit par le
-# workflow réutilisable des projets et publié sur GitHub Pages depuis `main`.
+# Site du socle (concepts, guides, contrat plateforme, référence de l'API) et site de
+# l'exemple `examples/forecast-toy` (pages du projet et pages générées par le plugin),
+# publié sous `/example/` du site du socle. Publication sur GitHub Pages depuis `main`.
 on:
   push:
     branches: [main]
@@ -10,8 +11,9 @@ on:
       - "docs/**"
       - "mkdocs.yml"
       - "armature/**"
+      - "examples/**"
+      - "template/**"
       - ".github/workflows/docs.yml"
-      - ".github/workflows/reusable-docs.yml"
   workflow_dispatch:
 
 permissions:
@@ -23,11 +25,69 @@ concurrency:
   group: pages-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  KEDRO_DISABLE_TELEMETRY: "true"
+
 jobs:
-  docs:
-    uses: ./.github/workflows/reusable-docs.yml
-    with:
-      # Extra `docs` (plugin) et groupe `docs` (mkdocstrings du site du socle)
-      uv-args: --extra docs --group docs
-      deploy: ${{ github.ref == 'refs/heads/main' }}
-    secrets: inherit
+  # Site du socle : extra `docs` (plugin) et groupe `docs` (mkdocstrings)
+  armature:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --frozen --extra docs --group docs
+      - run: uv run armature docs build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-armature
+          path: site
+
+  # Site de l'exemple : `armature docs build` dans le projet (kedro-viz compris)
+  example:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/forecast-toy
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          cache-dependency-glob: examples/forecast-toy/uv.lock
+      - run: uv sync --frozen --all-extras
+      - run: uv run armature docs build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-example
+          path: examples/forecast-toy/site
+
+  # Fusion : le site de l'exemple sous `/example/` du site du socle
+  pages:
+    needs: [armature, example]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-armature
+          path: site
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-example
+          path: site/example
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: pages
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

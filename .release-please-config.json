@@ -11,7 +11,8 @@
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
         "helm/armature-pipeline/Chart.yaml",
-        "helm/tests/example/Chart.yaml"
+        "helm/tests/example/Chart.yaml",
+        "copier.yml"
       ]
     }
   }

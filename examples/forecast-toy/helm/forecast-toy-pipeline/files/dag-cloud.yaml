@@ -1,0 +1,24 @@
+# Fichier généré par `kedro forecast render-argo` (environnement cloud) : ne pas modifier à la main.
+# Source : pipelines Kedro (tags des nœuds) et config/base/argo.yml (bloc `workflow`).
+# Lu par les gabarits du chart forecast-toy-pipeline (WorkflowTemplate, CronWorkflow).
+formatVersion: 1
+kedroEnv: cloud
+podPipeline: __default__
+systemMetrics: {enabled: true, samplingSeconds: 30}
+entryPoints:
+- name: monthly
+  tag: cadence.monthly
+  cron: 0 6 5 * *
+  tasks:
+  - {name: simulate-series, node: simulate_series, experiment: forecast-toy-01-series, cpu: 1, mem: 2, retries: 1}
+  - {name: fit-forecasts, node: fit_forecasts, experiment: forecast-toy-02-forecasts, cpu: 2, mem: 4, retries: 1, depends: (simulate-series.Succeeded || simulate-series.Failed)}
+  - {name: publish-serving, node: publish_serving, experiment: forecast-toy-03-serving, cpu: 1, mem: 2, retries: 1, depends: (fit-forecasts.Succeeded || fit-forecasts.Failed) && (simulate-series.Succeeded || simulate-series.Failed), mutex: forecast-toy-serving}
+- name: quarterly
+  tag: cadence.quarterly
+  cron: 0 6 10 1,4,7,10 *
+  tasks:
+  - {name: simulate-series, node: simulate_series, experiment: forecast-toy-01-series, cpu: 1, mem: 2, retries: 1}
+  - {name: fit-forecasts, node: fit_forecasts, experiment: forecast-toy-02-forecasts, cpu: 2, mem: 4, retries: 1, depends: (simulate-series.Succeeded || simulate-series.Failed)}
+  - {name: publish-serving, node: publish_serving, experiment: forecast-toy-03-serving, cpu: 1, mem: 2, retries: 1, depends: (fit-forecasts.Succeeded || fit-forecasts.Failed) && (simulate-series.Succeeded || simulate-series.Failed), mutex: forecast-toy-serving}
+mutexes: [forecast-toy-serving]
+exit: {name: maintain-ducklake, node: maintain_ducklake, experiment: forecast-toy-00-maintenance, cpu: 1, mem: 2, retries: 1, mutex: forecast-toy-maintenance}

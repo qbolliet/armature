@@ -1,0 +1,8 @@
+# Environnement `test` : catalogues locaux, ni sauvegarde ni VACUUM (aucun PostgreSQL).
+maintenance:
+  CATALOGS:
+    - {dbname: {{ db_prefix }}_series, catalog_alias: series, bucket: null, data_path: {{ resource_prefix }}/datasets/series/}
+    - {dbname: {{ db_prefix }}_forecasts, catalog_alias: forecasts, bucket: null, data_path: {{ resource_prefix }}/datasets/forecasts/}
+    - {dbname: {{ db_prefix }}_serving, catalog_alias: serving, bucket: null, data_path: {{ resource_prefix }}/datasets/serving/}
+  BACKUP:
+    ENABLED: false

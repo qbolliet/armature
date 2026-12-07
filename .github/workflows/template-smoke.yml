@@ -1,0 +1,113 @@
+name: template-smoke
+
+# Template copier et exemple qu'il génère. Les tests rapides (rendu, `copier update`,
+# exemple à jour du template) tournent dans `ci.yml` ; ici :
+# - smoke : un projet par jeu de réponses (avec et sans téléchargements statflows, avec et
+#   sans lecteur du service, cadences mensuelle et trimestrielle), amorcé puis contrôlé de
+#   bout en bout (`uv run pytest -m template`, voir tests/template/test_template_smoke.py) ;
+# - example : `examples/forecast-toy` tel que commité, hors ligne une fois synchronisé.
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - "copier.yml"
+      - "template/**"
+      - "examples/**"
+      - "armature/**"
+      - "helm/armature-pipeline/**"
+      - "tests/conftest.py"
+      - "tests/template/**"
+      - ".github/workflows/template-smoke.yml"
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: template-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  KUBECONFORM_VERSION: v0.7.0
+  KEDRO_DISABLE_TELEMETRY: "true"
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [monthly, quarterly-downloads, two-cadences]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: true
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.1
+
+      - name: kubeconform
+        run: |
+          curl -sSfL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" | tar xz -C "$RUNNER_TEMP" kubeconform
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+
+      - run: uv sync --frozen --group dev --all-extras
+
+      # Commits des dépôts temporaires du test (instantané du template, projet mis à jour)
+      - run: |
+          git config --global user.name "template-smoke"
+          git config --global user.email "template-smoke@users.noreply.github.com"
+
+      - name: Projet généré, amorcé et contrôlé
+        run: uv run pytest -m template "tests/template/test_template_smoke.py::test_generated_project_end_to_end[${{ matrix.case }}]"
+
+  example:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/forecast-toy
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: examples/forecast-toy/uv.lock
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.3.1
+
+      # uv.lock de l'exemple commité : toute dérive de pyproject.toml échoue ici
+      - run: uv sync --locked --all-extras
+
+      - run: uv run pytest
+
+      - name: Exécution hors ligne (environnement `test`)
+        env:
+          MLFLOW_ALLOW_FILE_STORE: "true"
+        run: FORECAST_TOY_TEST_ROOT="$RUNNER_TEMP/forecast-toy" uv run python -m forecast_toy --env test
+
+      - name: Contrôles du projet
+        run: |
+          uv run kedro forecast render-argo --check
+          uv run kedro forecast config-check -e cloud
+          uv run kedro forecast methodology check
+          uv run armature chart sync --check helm/forecast-toy-pipeline
+          uv run lint-imports
+
+      - name: Chart backend
+        run: |
+          helm dependency build helm/forecast-toy-pipeline
+          helm lint helm/forecast-toy-pipeline
+          helm template forecast-toy helm/forecast-toy-pipeline -f deploy/platform/values-cloud.yaml > /dev/null
+
+      - name: Site (mode strict)
+        run: uv run armature docs build

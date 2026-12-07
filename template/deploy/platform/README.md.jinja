@@ -1,0 +1,45 @@
+# Déclaration de {{ project_name }} dans le dépôt plateforme
+
+Ce dossier est un **fragment à reporter** dans le dépôt plateforme : il n'est appliqué par
+aucun outil du projet. Il décrit ce que le backend attend du cluster, selon le contrat
+plateforme d'armature.
+
+| Fichier | Destination dans le dépôt plateforme | Rôle |
+|---|---|---|
+| `application.yaml` | `apps/{{ project_name }}/application.yaml` | Application ArgoCD : chart backend OCI, `releaseName` explicite, valeurs `$values` |
+| `values-cloud.yaml` | `apps/{{ project_name }}/values-cloud.yaml` | valeurs de l'environnement : tag d'image, version d'Argo, Secrets, préfixe S3 |
+| `databases.yaml` | `postgres/databases/{{ project_name }}.yaml` | une base CloudNativePG par catalogue DuckLake |
+| `roles.yaml` | fusionné dans `spec.managed.roles` du Cluster partagé | rôle d'écriture{% if serving_reader %}, rôle de lecture du frontend{% endif %} |
+| `external-secrets.yaml` | `apps/{{ project_name }}/external-secrets.yaml` | Secrets alimentés par le coffre |
+
+## Secrets attendus
+
+| Secret | Clés | Valeur du chart |
+|---|---|---|
+| `{{ resource_prefix }}-postgres-credentials` | `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGADMINUSER` | `postgres.existingSecret` |
+| `{{ resource_prefix }}-s3-credentials` | `AWS_S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION` | `extraSecretEnvFrom` |
+| `{{ resource_prefix }}-mlflow-credentials` | `MLFLOW_TRACKING_URI`, `MLFLOW_TRACKING_USERNAME`, `MLFLOW_TRACKING_PASSWORD` | `mlflow.existingSecret` |
+{%- if use_statflows_downloads %}
+| `{{ resource_prefix }}-api-credentials` | clés d'API des fournisseurs de données | `extraSecretEnvFrom` |
+{%- endif %}
+
+Aucune valeur n'est versionnée : le contrôle de pré-vol du chart (hook `PreSync`) vérifie leur
+présence avant chaque synchronisation, sans jamais les afficher.
+
+## Ressources partagées, toutes préfixées par `{{ resource_prefix }}`
+
+- namespace `{{ resource_prefix }}`, compte de service `{{ resource_prefix }}-workflow` ;
+- bases `{{ db_prefix }}_series`, `{{ db_prefix }}_forecasts`, `{{ db_prefix }}_serving`, rôle
+  `{{ db_prefix }}_writer`{% if serving_reader %} et `{{ db_prefix }}_reader` (lecture du
+  catalogue de service par le frontend){% endif %} ;
+- préfixe `s3://{{ s3_bucket }}/{{ resource_prefix }}/` ;
+- expériences MLflow `{{ resource_prefix }}-*` ;
+- WorkflowTemplate `{{ resource_prefix }}` et CronWorkflow `{{ resource_prefix }}-<cadence>`.
+
+## Promotion d'une version
+
+1. Le tag `v<version>` du projet publie l'image et le chart à la même version.
+2. Une PR du dépôt plateforme change `targetRevision` (`application.yaml`) et `image.tag`
+   (`values-cloud.yaml`).
+3. À la fusion, ArgoCD synchronise : pré-vol, puis WorkflowTemplate et CronWorkflow.
+4. Retour arrière : `git revert` de la PR.

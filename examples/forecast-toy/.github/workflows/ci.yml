@@ -1,0 +1,25 @@
+name: ci
+
+# Tests du projet par le workflow réutilisable d'armature : suite pytest, contrats
+# d'import, DAG rendus à jour, catalogue cohérent avec les paramètres, copies du socle
+# dans le chart à jour.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: qbolliet/armature/.github/workflows/reusable-tests.yml@v0.1.0
+    with:
+      python-version: "3.13"
+      uv-args: --group dev --all-extras
+      lint-imports: true
+      kedro-namespace: forecast
+      config-check: true
+      chart-sync: helm/forecast-toy-pipeline
+    secrets: inherit

@@ -1,0 +1,9 @@
+# Installation par Helm hors plateforme (`helm upgrade --install … -f values-standalone.yaml`).
+# Helm voit le cluster au rendu : la découverte complète les valeurs absentes (version du
+# contrôleur Argo, Secrets d'un service déjà présent). Les Secrets restent fournis à
+# l'installation (`secrets.create=true` et un fichier de valeurs non versionné), jamais ici.
+discovery:
+  enabled: true
+schedules:
+  # Planification suspendue : les workflows se lancent à la main (`argo submit --from`)
+  suspend: true

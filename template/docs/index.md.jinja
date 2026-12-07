@@ -1,0 +1,39 @@
+# {{ project_name }}
+
+Backend Kedro de `{{ project_name }}`, construit sur le socle
+[armature]({{ armature_repository }}). Chaque cadence planifiée enchaîne quatre tâches Argo :
+
+1. **séries** — {% if use_statflows_downloads %}téléchargement incrémental par statflows (`download_series`){% else %}simulation déterministe des séries (`simulate_series`){% endif %} ;
+2. **prévisions** — un modèle naïf saisonnier par série, recalculé seulement pour les séries
+   périmées (`fit_forecasts`) ;
+3. **publication** — reconstruction du catalogue de service en une transaction
+   (`publish_serving`){% if serving_reader %}, lu par le frontend{% endif %} ;
+4. **maintenance** — compaction et nettoyage des catalogues DuckLake, en fin de workflow
+   (`maintain_ducklake`).
+
+## Démarrer
+
+```bash
+uv sync --all-extras
+{{ test_root_env }}=.test-run MLFLOW_ALLOW_FILE_STORE=true \
+  uv run python -m {{ package_name }} --env test
+uv run pytest
+```
+
+L'environnement `test` n'utilise ni PostgreSQL ni stockage objet : catalogues DuckLake sur
+fichiers, registres de fraîcheur et MLflow sous `.test-run/`.
+
+## Commandes du projet
+
+| Commande | Rôle |
+|---|---|
+| `kedro {{ kedro_namespace }} config-check -e cloud` | catalogue et paramètres désignent les mêmes emplacements |
+| `kedro {{ kedro_namespace }} render-argo [--check]` | DAG du chart backend (`helm/{{ chart_name }}/files/`) |
+| `kedro {{ kedro_namespace }} methodology check` | verrou méthodologique à jour |
+| `kedro {{ kedro_namespace }} invalidate-freshness` | invalidation ponctuelle d'unités |
+| `armature chart sync helm/{{ chart_name }}` | copies du socle dans le chart |
+| `armature docs build` | ce site |
+
+Les pages de la section « Référence du projet » sont générées à chaque construction du site
+à partir de la configuration, du chart et des DAG rendus : elles ne sont jamais écrites dans
+`docs/`.

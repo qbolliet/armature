@@ -1,0 +1,21 @@
+# Valeurs du backend de {{ project_name }} dans l'environnement `cloud` du dépôt plateforme
+# (`apps/{{ project_name }}/values-cloud.yaml`). Elles complètent `values.yaml` du chart.
+kedroEnv: cloud
+image:
+  repository: {{ image_name }}
+  # Même version que `targetRevision` de l'Application
+  tag: "0.1.0"
+argo:
+  # Version du contrôleur Argo Workflows du cluster
+  version: "3.6"
+postgres:
+  existingSecret: {{ resource_prefix }}-postgres-credentials
+mlflow:
+  existingSecret: {{ resource_prefix }}-mlflow-credentials
+extraSecretEnvFrom:
+  - {{ resource_prefix }}-s3-credentials
+{%- if use_statflows_downloads %}
+  - {{ resource_prefix }}-api-credentials
+{%- endif %}
+preflight:
+  s3Path: "s3://{{ s3_bucket }}/{{ resource_prefix }}/"

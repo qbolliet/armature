@@ -1,0 +1,4 @@
+# Environnement `test` : catalogue de service local sous la racine de test.
+serving:
+  LOCATION:
+    bucket: null

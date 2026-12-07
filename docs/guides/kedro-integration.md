@@ -134,8 +134,19 @@ minimales.
 ## 6. Site de documentation
 
 Le plugin mkdocs `armature` (extra `docs`) injecte à la construction les pages génériques du
-projet, sans jamais les écrire dans `docs/` : référence de la configuration par environnement et
-rendu statique de kedro-viz.
+projet, sans jamais les écrire dans `docs/` :
+
+| Clé de `pages` | Page |
+|---|---|
+| `configuration` | référence des paramètres par environnement |
+| `catalog` | datasets du catalogue (type, emplacement DuckLake, registre) |
+| `schedules` | points d'entrée planifiés, tâches et graphe de chaque DAG rendu |
+| `chart` | valeurs commentées du chart backend et préréglages `values-*.yaml` |
+| `links` | liens du projet (suivi, Argo, frontend, dépôt) |
+| `pipeline` | présentation et lien vers le rendu statique de kedro-viz |
+
+Les pages prennent place dans la navigation à l'endroit du **marqueur** `"armature:"`, seul
+(`- "armature:"`) ou en valeur d'un titre :
 
 ```yaml
 # mkdocs.yml du projet
@@ -143,10 +154,20 @@ plugins:
   - search
   - armature:
       namespace: example
-      configuration_page: configuration.md
-      kedro_viz: true
-      kedro_viz_dir: pipeline
+      configuration_page: armature/configuration.md
+      links:
+        Suivi MLflow: https://mlflow.example.org
+        Dépôt: https://github.com/example-org/example
+nav:
+  - Accueil: index.md
+  - Méthodologie: methodology.md
+  - Référence du projet: "armature:"
 ```
+
+Options : `pages` (sous-ensemble des clés ci-dessus, toutes par défaut), `generated_dir`
+(dossier des pages générées, `armature`), `chart_dir` (`helm/<workflow.chart>` d'`argo.yml`
+par défaut), `links`, `kedro_viz` et `kedro_viz_dir`. Sans marqueur, les pages sont construites
+mais absentes d'une navigation explicite ; sans `nav`, mkdocs les range avec les autres pages.
 
 `uv run armature docs build` construit le site (mode strict par défaut).
 
