@@ -2,15 +2,22 @@
 
 The site of a project mixes pages the project writes (``docs/``) and pages
 generated from the code and the configuration. Generated pages are never
-written into ``docs/``: a copy would diverge from the code it describes. The
-plugin injects them while mkdocs builds the site:
+written into ``docs/``: a copy would diverge from the code it describes, and
+``copier update`` would raise conflicts on it. The plugin injects them while
+mkdocs builds the site:
 
 * the parameter reference page (one table per root key of the
   ``parameters_*.yml`` files of the base configuration, with the YAML comment
-  of each key), added to the files of the site before the navigation is built,
-  so that ``nav`` can cite it by its path;
+  of each key);
+* the data catalog, the cadences and rendered DAG, the values of the backend
+  chart, the links of the project and the entry page of kedro-viz (see
+  :mod:`armature.docs_site.pages`);
 * the static rendering of kedro-viz (``kedro viz build``), copied after the
   build into a folder of the site.
+
+The pages are added to the files of the site before the navigation is built:
+``nav`` cites them by path, or places them all with the ``"armature:"`` marker
+(a string: mkdocs refuses a navigation entry without value).
 
 Declared in ``mkdocs.yml``::
 
@@ -18,9 +25,12 @@ Declared in ``mkdocs.yml``::
       - search
       - armature:
           namespace: example        # group of the project commands (`kedro example …`)
-          configuration_page: configuration.md
-          kedro_viz: true
-          kedro_viz_dir: pipeline
+          configuration_page: armature/configuration.md
+          links:
+            Suivi MLflow: https://mlflow.example.org
+    nav:
+      - Accueil: index.md
+      - Référence du projet: "armature:"
 
 Needs the ``docs`` extra (mkdocs, kedro-viz, ruamel.yaml).
 """
@@ -34,7 +44,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from mkdocs.config import config_options
 from mkdocs.config.base import Config
@@ -42,6 +52,18 @@ from mkdocs.config.defaults import MkDocsConfig
 from mkdocs.exceptions import PluginError
 from mkdocs.plugins import BasePlugin
 from mkdocs.structure.files import File, Files
+
+from armature.docs_site.pages import (
+    GeneratedPage,
+    catalog_page,
+    chart_page,
+    expand_nav,
+    links_page,
+    pipeline_page,
+    read_dags,
+    schedules_page,
+    site_root_prefix,
+)
 
 # Journal du plugin (préfixe `mkdocs.plugins.` : affiché par mkdocs comme ses messages)
 LOGGER = logging.getLogger("mkdocs.plugins.armature")
@@ -51,6 +73,17 @@ KEDRO_VIZ_BUILD_DIR = "build"
 # Variables d'environnement de la construction : ni télémétrie Kedro, ni message d'aide
 # de MLflow dans la sortie
 BUILD_ENVIRONMENT: Dict[str, str] = {"KEDRO_DISABLE_TELEMETRY": "true", "MLFLOW_DISABLE_AGENT_HINT": "1"}
+# Pages générées, dans l'ordre de la navigation : clé de l'option `pages`, titre, nom du
+# fichier dans le dossier des pages générées (la page des paramètres a son propre chemin)
+PAGE_KEYS = ("configuration", "catalog", "schedules", "chart", "links", "pipeline")
+_PAGE_TITLES: Dict[str, str] = {
+    "configuration": "Configuration",
+    "catalog": "Catalogue de données",
+    "schedules": "Cadences et DAG",
+    "chart": "Valeurs du chart",
+    "links": "Liens",
+    "pipeline": "Pipeline interactif",
+}
 
 
 # Options du plugin
@@ -69,6 +102,14 @@ class ArmaturePluginConfig(Config):
         max_value_length: Maximum number of characters of a displayed value.
         kedro_viz: Whether to build kedro-viz and copy it into the site.
         kedro_viz_dir: Folder of the site receiving the kedro-viz rendering.
+        generated_dir: Folder, relative to ``docs/``, of the generated pages other
+            than the parameter reference.
+        chart_dir: Folder of the backend chart, relative to the project root;
+            ``helm/<workflow.chart>`` of ``argo.yml`` when empty.
+        links: Links of the project (title → URL) listed by the links page.
+        pages: Generated pages, among ``configuration``, ``catalog``,
+            ``schedules``, ``chart``, ``links`` and ``pipeline`` (the last one
+            only when ``kedro_viz`` is set).
     """
 
     namespace = config_options.Type(str)
@@ -78,6 +119,10 @@ class ArmaturePluginConfig(Config):
     max_value_length = config_options.Type(int, default=160)
     kedro_viz = config_options.Type(bool, default=True)
     kedro_viz_dir = config_options.Type(str, default="pipeline")
+    generated_dir = config_options.Type(str, default="armature")
+    chart_dir = config_options.Type(str, default="")
+    links = config_options.Type(dict, default={})
+    pages = config_options.ListOfItems(config_options.Choice(PAGE_KEYS), default=list(PAGE_KEYS))
 
 
 # Plugin mkdocs
@@ -92,35 +137,146 @@ class ArmaturePlugin(BasePlugin[ArmaturePluginConfig]):
                   namespace: example
     """
 
+    # Liste des pages générées
+    def generated_pages(self) -> List[GeneratedPage]:
+        """Return the pages the plugin generates, in navigation order.
+
+        Returns:
+            One page per key of the ``pages`` option; the parameter reference
+            only when ``configuration_page`` is set, kedro-viz only when
+            ``kedro_viz`` is set.
+        """
+        folder = self.config.generated_dir.strip("/")
+        pages: List[GeneratedPage] = []
+        for key in PAGE_KEYS:
+            if key not in self.config.pages:
+                continue
+            if key == "configuration":
+                if self.config.configuration_page:
+                    pages.append(GeneratedPage(key, _PAGE_TITLES[key], self.config.configuration_page))
+                continue
+            if key == "pipeline" and not self.config.kedro_viz:
+                continue
+            path = f"{folder}/{key}.md" if folder else f"{key}.md"
+            pages.append(GeneratedPage(key, _PAGE_TITLES[key], path))
+        return pages
+
+    # Fonction de remplacement du marqueur de navigation
+    def on_config(self, config: MkDocsConfig) -> MkDocsConfig:
+        """Replace the ``"armature:"`` marker of ``nav`` by the generated pages.
+
+        Args:
+            config: Configuration of the site.
+
+        Returns:
+            The configuration, navigation expanded.
+        """
+        config.nav, found = expand_nav(config.nav, self.generated_pages())
+        if found:
+            LOGGER.info("armature: generated pages placed at the `armature:` marker of nav")
+        return config
+
     # Fonction d'ajout des pages générées aux fichiers du site
     def on_files(self, files: Files, *, config: MkDocsConfig) -> Files:
-        """Add the parameter reference page to the files of the site.
+        """Add the generated pages to the files of the site.
 
         A page of the same path written in ``docs/`` (for instance by the
         ``docs-config`` command) is replaced: the generated page always
-        reflects the current configuration.
+        reflects the current code and configuration.
 
         Args:
             files: Files collected from ``docs/``.
             config: Configuration of the site.
 
         Returns:
-            The files, generated page included.
+            The files, generated pages included.
 
         Raises:
-            PluginError: If the configuration holds no parameter file or
-                ``ruamel.yaml`` is missing.
+            PluginError: If a page cannot be generated (no parameter file, no
+                catalog, no chart values, ``ruamel.yaml`` missing…).
         """
-        page_path = self.config.configuration_page
-        if not page_path:
-            return files
-        content = self.configuration_page()
-        existing = files.get_file_from_path(page_path)
-        if existing is not None:
-            LOGGER.info("armature: %s of docs/ replaced by the generated page", page_path)
-            files.remove(existing)
-        files.append(File.generated(config, page_path, content=content))
+        for page in self.generated_pages():
+            existing = files.get_file_from_path(page.path)
+            if existing is not None:
+                LOGGER.info("armature: %s of docs/ replaced by the generated page", page.path)
+                files.remove(existing)
+            generated = File.generated(config, page.path, content="")
+            generated.content_string = self.page_content(page, generated.url)
+            files.append(generated)
         return files
+
+    # Fonction de génération d'une page
+    def page_content(self, page: GeneratedPage, url: str) -> str:
+        """Build the Markdown content of a generated page.
+
+        Args:
+            page: Generated page.
+            url: URL of the page in the site (relative links to the site root).
+
+        Returns:
+            The Markdown page.
+
+        Raises:
+            PluginError: If the page cannot be generated.
+        """
+        try:
+            if page.key == "configuration":
+                return self.configuration_page()
+            if page.key == "catalog":
+                return catalog_page(self._section("catalog"), source_label=self._conf_label())
+            if page.key == "schedules":
+                chart = self._chart_dir()
+                entry_points = (self._section("argo").get("workflow") or {}).get("entry_points") or {}
+                return schedules_page(
+                    entry_points, read_dags(chart), chart=self._label(chart), namespace=self.config.namespace,
+                )
+            if page.key == "chart":
+                chart = self._chart_dir()
+                return chart_page(chart, chart_label=self._label(chart), max_value_length=self.config.max_value_length)
+            if page.key == "links":
+                return links_page({str(title): str(value or "") for title, value in self.config.links.items()})
+            return pipeline_page(f"{site_root_prefix(url)}{self.config.kedro_viz_dir.strip('/')}/index.html")
+        except PluginError:
+            raise
+        except Exception as error:  # noqa: BLE001 - toute erreur de la page arrête la construction
+            raise PluginError(f"armature: page {page.path} not generated: {error}") from error
+
+    # Racine et configuration du projet
+    def _root(self) -> Path:
+        """Return the root of the Kedro project."""
+        from armature.kedro.config import project_path
+
+        return project_path(self.config.package or None)
+
+    def _label(self, path: Path) -> str:
+        """Return a path relative to the project root, for display."""
+        return _relative_label(path, self._root())
+
+    def _conf_label(self) -> str:
+        """Return the base configuration folder relative to the project root."""
+        from armature.kedro.config import conf_source_path, project_settings_module
+
+        package = self.config.package or None
+        base_env = str(project_settings_module(package).CONFIG_LOADER_ARGS.get("base_env", "base"))
+        return self._label(conf_source_path(package) / base_env)
+
+    def _section(self, key: str) -> Dict[str, Any]:
+        """Load a configuration section of the default run environment (``base``
+        merged with it, usually empty), as a Kedro session would."""
+        from armature.kedro.config import load_config_section, project_settings_module
+
+        package = self.config.package or None
+        env = str(project_settings_module(package).CONFIG_LOADER_ARGS.get("default_run_env", "local"))
+        return load_config_section(key, env, package)
+
+    def _chart_dir(self) -> Path:
+        """Return the folder of the backend chart."""
+        if self.config.chart_dir:
+            return self._root() / self.config.chart_dir
+        chart = (self._section("argo").get("workflow") or {}).get("chart")
+        if not chart:
+            raise PluginError("armature: no chart_dir option and no workflow.chart in argo.yml")
+        return self._root() / "helm" / str(chart)
 
     # Fonction de génération de la page de référence des paramètres
     def configuration_page(self) -> str:
