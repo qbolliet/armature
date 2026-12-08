@@ -222,7 +222,7 @@ entry_points:
 armature_version:
   type: str
   help: Version d'armature (paquet, workflows réutilisables, chart bibliothèque)
-  default: "0.1.0" # x-release-please-version
+  default: "0.2.0" # x-release-please-version
 
 armature_path:
   type: str
