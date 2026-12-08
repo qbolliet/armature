@@ -116,7 +116,7 @@ Automated by [release-please](https://github.com/googleapis/release-please):
 1. Conventional commits are merged into `main`.
 2. release-please opens or updates a **release PR**: version in `pyproject.toml`, in the
    `Chart.yaml` of the library and of the example chart (`# x-release-please-version`
-   markers), and `CHANGELOG.md`.
+   markers), in the `armature` entry of both `uv.lock` files, and `CHANGELOG.md`.
 3. Merging that PR creates the `vX.Y.Z` tag and the GitHub release.
 4. The tag triggers the `charts` workflow, which publishes the library chart to
    `oci://ghcr.io/qbolliet/charts/armature-pipeline`.

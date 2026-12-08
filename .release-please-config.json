@@ -10,9 +10,11 @@
       "package-name": "armature",
       "changelog-path": "CHANGELOG.md",
       "extra-files": [
-        "helm/armature-pipeline/Chart.yaml",
-        "helm/tests/example/Chart.yaml",
-        "copier.yml"
+        { "type": "generic", "path": "helm/armature-pipeline/Chart.yaml" },
+        { "type": "generic", "path": "helm/tests/example/Chart.yaml" },
+        { "type": "generic", "path": "copier.yml" },
+        { "type": "toml", "path": "uv.lock", "jsonpath": "$.package[?(@.name.value=='armature')].version" },
+        { "type": "toml", "path": "examples/forecast-toy/uv.lock", "jsonpath": "$.package[?(@.name.value=='armature')].version" }
       ]
     }
   }
