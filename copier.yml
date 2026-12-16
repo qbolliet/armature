@@ -2,8 +2,8 @@
 #
 #   copier copy --trust gh:qbolliet/armature mon-projet
 #
-# Le template ne couvre que le backend (pipeline Kedro, DAG Argo, suivi, fraîcheur,
-# publication de service, chart backend, fragment du dépôt plateforme) : un frontend est
+# Le template ne couvre que le backend (pipeline Kedro, DAG Argo, suivi, fraîcheur, chart
+# backend, fragment du dépôt plateforme et, avec DuckLake, publication de service) : un frontend est
 # ajouté par le projet. Ce que le projet modifie est généré ici ; ce qu'il ne modifie pas
 # vit dans le paquet `armature` (chart bibliothèque, pages génériques du site, commandes).
 
@@ -106,13 +106,13 @@ image_name:
 python_version:
   type: str
   help: Version de Python
-  choices: ["3.13", "3.14"]
+  choices: ["3.13"]
   default: "3.13"
 
 resource_prefix:
   type: str
   help: >-
-    Préfixe des ressources partagées (Secrets, bases et rôles PostgreSQL, préfixe S3,
+    Préfixe des ressources partagées (Secrets, préfixe S3, bases et rôles PostgreSQL,
     expériences MLflow, WorkflowTemplate) : unique dans le namespace du cluster
   default: "{{ project_name }}"
   validator: >-
@@ -126,26 +126,44 @@ resource_prefix:
 
 s3_bucket:
   type: str
-  help: Bucket S3 des données du projet (fichiers des catalogues DuckLake, registres)
+  help: Bucket S3 des données du projet (tables, registres de fraîcheur)
   default: example-bucket
 
 # ──────────────────────────────────────────────────────────────────────
 # Fonctionnalités du backend
 # ──────────────────────────────────────────────────────────────────────
 
-use_statflows_downloads:
+storage:
+  type: str
+  help: >-
+    Où vivent les tables du projet ? DuckLake apporte les catalogues SQL, la publication de
+    service et la maintenance, et demande un PostgreSQL ; les fichiers Parquet ne demandent
+    que le stockage objet
+  choices:
+    DuckLake (catalogues PostgreSQL, publication de service, maintenance): ducklake
+    Fichiers Parquet (ni base de données, ni publication de service): none
+  default: ducklake
+
+# Le téléchargement écrit dans DuckLake : question sans objet autrement. Un projet généré
+# avant cette question y répond par `use_statflows_downloads`, reprise par `copier update`
+downloads:
   type: bool
   help: >-
     Les séries sont-elles téléchargées par statflows (planificateur de requêtes et client
     factice hors ligne en environnement `test`) plutôt que simulées ?
-  default: false
+  default: "{{ storage == 'ducklake' and (use_statflows_downloads | default(false)) }}"
+  when: "{{ storage == 'ducklake' }}"
+  validator: >-
+    {%- if downloads and storage != 'ducklake' -%}
+    Les téléchargements écrivent dans DuckLake : `storage` doit valoir `ducklake`.
+    {%- endif -%}
 
 statflows_provider:
   type: str
   help: Fournisseur statflows des séries (alias de `statflows.ClientFactory`)
   choices: [eurostat, oecd]
   default: eurostat
-  when: "{{ use_statflows_downloads }}"
+  when: "{{ downloads }}"
 
 serving_reader:
   type: bool
@@ -153,6 +171,11 @@ serving_reader:
     Un frontend (tableau de bord) lit-il le catalogue de service ? Déclare le rôle
     PostgreSQL `<préfixe>_reader` dans `deploy/platform/` ; aucun frontend n'est généré.
   default: false
+  when: "{{ storage == 'ducklake' }}"
+  validator: >-
+    {%- if serving_reader and storage != 'ducklake' -%}
+    Le catalogue de service est un catalogue DuckLake : `storage` doit valoir `ducklake`.
+    {%- endif -%}
 
 frontend_url:
   type: str
@@ -263,8 +286,8 @@ test_root_env:
   default: "{{ package_name | upper }}_TEST_ROOT"
   when: false
 
-# Étape d'entrée des séries : téléchargement ou simulation
-input_step:
-  type: str
-  default: "{{ 'downloads' if use_statflows_downloads else 'series' }}"
+# Stockage des tables dans DuckLake : condition des fichiers et des blocs qui en dépendent
+ducklake:
+  type: bool
+  default: "{{ storage == 'ducklake' }}"
   when: false

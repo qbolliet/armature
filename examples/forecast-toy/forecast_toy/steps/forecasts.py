@@ -219,7 +219,7 @@ def fit_forecasts(
         requested: Fingerprints recorded for the series written.
         marks: Upstream instant per series (see :func:`upstream_marks`).
         n_jobs: Number of worker processes.
-        run_id: Workflow identifier recorded on the DuckLake snapshot.
+        run_id: Workflow identifier recorded with the write.
 
     Returns:
         The step result: hold-out accuracy and freshness metrics, failures by series.

@@ -2,9 +2,10 @@ name: template-smoke
 
 # Template copier et exemple qu'il génère. Les tests rapides (rendu, `copier update`,
 # exemple à jour du template) tournent dans `ci.yml` ; ici :
-# - smoke : un projet par jeu de réponses (avec et sans téléchargements statflows, avec et
-#   sans lecteur du service, cadences mensuelle et trimestrielle), amorcé puis contrôlé de
-#   bout en bout (`uv run pytest -m template`, voir tests/template/test_template_smoke.py) ;
+# - smoke : un projet par jeu de réponses (avec et sans DuckLake, avec et sans
+#   téléchargements statflows, avec et sans lecteur du service, cadences mensuelle et
+#   trimestrielle), amorcé puis contrôlé de bout en bout (`uv run pytest -m template`,
+#   voir tests/template/test_template_smoke.py) ;
 # - example : `examples/forecast-toy` tel que commité, hors ligne une fois synchronisé.
 on:
   push:
@@ -39,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [monthly, quarterly-downloads, two-cadences]
+        case: [monthly, quarterly-downloads, two-cadences, files]
     steps:
       - uses: actions/checkout@v7
 

@@ -1,7 +1,7 @@
 """Shared fixtures of the project tests.
 
 The ``test`` environment keeps everything under one folder, given by
-``{{ test_root_env }}``: DuckLake catalogs on files, freshness registries and
+``{{ test_root_env }}``: {% if ducklake %}DuckLake catalogs on files{% else %}Parquet tables{% endif %}, freshness registries and
 the MLflow file store. Each test that runs the project gets its own folder.
 """
 # Importation des modules

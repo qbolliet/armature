@@ -1,11 +1,12 @@
-# Séries du projet : {% if use_statflows_downloads %}téléchargées par statflows{% else %}simulées (jeu jouet déterministe){% endif %}.
+# Séries du projet : {% if downloads %}téléchargées par statflows{% else %}simulées (jeu jouet déterministe){% endif %}.
 series:
   # Table des observations (`series`, `TIME_PERIOD`, `OBS_VALUE`) : même emplacement
   # que `series.observations` du catalogue
   LOCATION:
+{%- if ducklake %}
     dbname: {{ db_prefix }}_series
     catalog_alias: series
-{%- if use_statflows_downloads %}
+{%- if downloads %}
     # Schéma écrit par statflows : identifiant du dataflow nettoyé
     schema: SERIES
 {%- else %}
@@ -13,7 +14,13 @@ series:
 {%- endif %}
     bucket: {{ s3_bucket }}
     data_path: {{ resource_prefix }}/datasets/series/
-{%- if use_statflows_downloads %}
+{%- else %}
+    bucket: {{ s3_bucket }}
+    folder: {{ resource_prefix }}/datasets/series
+    # Un fichier par série
+    partition: [series]
+{%- endif %}
+{%- if downloads %}
   # Téléchargement incrémental (`run_download`) : requêtes, registre de statflows et seuil
   # d'échec. Remplacer le dataflow et les dimensions par la requête réelle du fournisseur.
   DOWNLOAD:

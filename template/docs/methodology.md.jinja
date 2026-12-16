@@ -2,7 +2,7 @@
 
 ## Séries
 
-{% if use_statflows_downloads -%}
+{% if downloads -%}
 Les séries sont téléchargées par statflows depuis le fournisseur `{{ statflows_provider }}`.
 Les requêtes sont déclarées dans `series.DOWNLOAD.QUERIES` ; statflows ne télécharge, à chaque
 exécution, que ce qui a changé depuis le téléchargement précédent.

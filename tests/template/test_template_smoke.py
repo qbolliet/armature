@@ -14,7 +14,9 @@ l'arbre de travail (``armature_path``), puis :
    kubeconform ;
 5. site du projet en mode strict ;
 6. fragment ``deploy/platform/`` : chart rendu avec ``values-cloud.yaml``, Application,
-   bases et Secrets validés par kubeconform.
+   Secrets et, avec DuckLake, bases validés par kubeconform.
+
+Un projet sans DuckLake s'installe sans DuckDB, psycopg2 ni statflows.
 """
 
 from __future__ import annotations
@@ -89,12 +91,16 @@ def test_generated_project_end_to_end(case: str, smoke_source: Path) -> None:
     answers = {**ANSWER_SETS[case], "armature_path": ARMATURE_PATH}
     render_project(smoke_source, project, answers)
     namespace = answers["project_name"].replace("-", "_")
+    ducklake = answers.get("storage", "ducklake") == "ducklake"
     chart = f"helm/{answers['project_name']}-pipeline"
     test_root = {f"{namespace.upper()}_TEST_ROOT": str(project / ".test-run")}
 
     # 1. Amorçage
     _run(project, "uv", "lock")
     _run(project, "uv", "sync", "--all-extras")
+    if not ducklake:
+        installed = _run(project, "uv", "pip", "freeze").lower()
+        assert not [name for name in ("duckdb", "psycopg2", "statflows", "dt-ducklake-manager") if name in installed]
     _run(project, "uv", "run", "kedro", namespace, "render-argo")
     _run(project, "uv", "run", "armature", "chart", "sync", chart)
     _run(project, "uv", "run", "kedro", namespace, "methodology", "lock")
@@ -125,11 +131,14 @@ def test_generated_project_end_to_end(case: str, smoke_source: Path) -> None:
     entry_points = [entry["name"] for entry in answers["entry_points"]]
     platform_render = (project / rendered[-1]).read_text(encoding="utf-8")
     assert all(f"name: {answers['project_name']}-{name}" in platform_render for name in entry_points)
+    assert ("postgres" in platform_render.lower()) is ducklake
 
     # 6. Fragment plateforme : manifestes autonomes (le fragment de rôles est fusionné ailleurs)
-    roles = yaml.safe_load((project / "deploy" / "platform" / "roles.yaml").read_text(encoding="utf-8"))
-    assert {role["name"] for role in roles["managed"]["roles"]} >= {f"{namespace}_writer"}
-    manifests = [f"deploy/platform/{name}" for name in ("application.yaml", "databases.yaml", "external-secrets.yaml")]
+    manifests = [f"deploy/platform/{name}" for name in ("application.yaml", "external-secrets.yaml")]
+    if ducklake:
+        roles = yaml.safe_load((project / "deploy" / "platform" / "roles.yaml").read_text(encoding="utf-8"))
+        assert {role["name"] for role in roles["managed"]["roles"]} >= {f"{namespace}_writer"}
+        manifests.append("deploy/platform/databases.yaml")
     locations = [option for catalog in CRD_CATALOGS for option in ("-schema-location", catalog + CRD_SCHEMA_PATTERN)]
     _run(project, *kubeconform, "-strict", "-summary", "-schema-location", "default", *locations, *rendered, *manifests)
 

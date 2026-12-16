@@ -18,7 +18,7 @@ tracking:
   # `error` marque le run en échec de santé, `warning` en alerte ; une métrique absente
   # (rien recalculé) donne un contrôle ignoré
   CHECKS:
-{%- if use_statflows_downloads %}
+{%- if downloads %}
     download_series:
       - {metric: download/error_share, op: "<=", threshold: 0.05, severity: warning, label: Part des requêtes en échec}
 {%- else %}
@@ -28,6 +28,7 @@ tracking:
     fit_forecasts:
       - {metric: freshness/units_candidates, op: ">", threshold: 0, severity: error, label: Séries observées}
       - {metric: forecasts/holdout/mase_max, op: "<=", threshold: 2.0, severity: warning, label: Pire MASE sur l’échantillon retenu}
+{%- if ducklake %}
     publish_serving:
       - {metric: serving/forecasts/rows, op: ">", threshold: 0, severity: error, label: Prévisions publiées}
   # Runs orphelins (pod tué) clos par la maintenance de fin de workflow
@@ -38,3 +39,4 @@ tracking:
       - {{ resource_prefix }}-03-serving
     MIN_AGE_MINUTES: 0
     DESCRIPTION: Run interrompu (pod arrêté avant la fin de la tâche), clos par la maintenance.
+{%- endif %}

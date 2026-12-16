@@ -1,11 +1,13 @@
 """End-to-end run of the project in the ``test`` environment, twice.
 
-The first run computes every series and fills the serving catalog; the second
+The first run computes every series and fills the {% if ducklake %}serving catalog{% else %}tables{% endif %}; the second
 one finds nothing stale and recomputes nothing. Each node publishes a run
 report whose checks all target an emitted metric.
 """
 # Importation des modules
+{%- if ducklake %}
 from dataclasses import replace
+{%- endif %}
 from pathlib import Path
 
 import pytest
@@ -18,6 +20,7 @@ pytestmark = pytest.mark.slow
 PACKAGE = "{{ package_name }}"
 
 
+{% if ducklake -%}
 # Lecture d'une table du catalogue de service
 def serving_rows(test_root: Path, table: str) -> int:
     """Return the number of rows of a published table."""
@@ -31,6 +34,18 @@ def serving_rows(test_root: Path, table: str) -> int:
     serving = location(load_parameters(env="test")["serving"])
     handle = catalogs.table(replace(serving, table=table))
     return int(handle.query(f"SELECT count(*) AS n FROM {handle.qualified_name}")["n"].iloc[0])
+{%- else -%}
+# Lecture de la table d'un bloc de paramètres
+def table_rows(block: str) -> int:
+    """Return the number of rows of the table of a parameter block."""
+    from armature.kedro.config import load_parameters
+
+    from {{ package_name }}.files import ParquetTable
+    from {{ package_name }}.locations import location
+
+    # Emplacement lu dans les paramètres de l'environnement `test`
+    return len(ParquetTable(location(load_parameters(env="test")[block])).read())
+{%- endif %}
 
 
 def test_two_runs_compute_then_skip(test_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -38,8 +53,13 @@ def test_two_runs_compute_then_skip(test_root: Path, monkeypatch: pytest.MonkeyP
     from armature.kedro.config import load_parameters
 
     succeeded(run_command(test_root, "-m", PACKAGE, "--env", "test", WORKFLOW_ID="first"))
+{%- if ducklake %}
     assert serving_rows(test_root, "forecasts") > 0
     assert serving_rows(test_root, "observations") > 0
+{%- else %}
+    forecast_rows = table_rows("forecasts")
+    assert forecast_rows > 0 and table_rows("series") > 0
+{%- endif %}
 
     succeeded(run_command(test_root, "-m", PACKAGE, "--env", "test", WORKFLOW_ID="second"))
 
@@ -53,9 +73,13 @@ def test_two_runs_compute_then_skip(test_root: Path, monkeypatch: pytest.MonkeyP
     assert len(runs) == 2
     first, second = (run.data.metrics for run in runs)
     assert first["forecasts/units/n_written"] > 0 and first["freshness/units_planned"] > 0
-    # Second run : aucune série périmée, rien recalculé, publication inchangée
+    # Second run : aucune série périmée, rien recalculé, {{ 'publication inchangée' if ducklake else 'table inchangée' }}
     assert second["freshness/units_planned"] == 0.0 and second["forecasts/units/n_written"] == 0.0
+{%- if ducklake %}
     assert second["serving/forecasts/rows"] == first["serving/forecasts/rows"]
+{%- else %}
+    assert table_rows("forecasts") == forecast_rows
+{%- endif %}
     # Rapports de run : santé publiée, aucun contrôle en erreur
     assert all(run.data.tags.get("health") in {"ok", "warning"} for run in runs), [run.data.tags for run in runs]
     # Chaque contrôle déclaré vise une métrique émise au premier run (tout est calculé)

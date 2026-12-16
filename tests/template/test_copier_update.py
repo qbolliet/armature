@@ -3,7 +3,7 @@
 Un projet est généré depuis un instantané du template puis commité ; le template évolue
 (nouveau commit de l'instantané). Un projet non modifié reçoit l'évolution sans conflit ;
 un fichier modifié localement à l'endroit même de l'évolution reçoit des marqueurs de
-conflit.
+conflit. Un projet dont les réponses précèdent la question ``downloads`` garde son choix.
 """
 
 from __future__ import annotations
@@ -11,6 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+import yaml
 
 from conftest import git, render_project, snapshot_template
 
@@ -76,3 +77,28 @@ def test_a_locally_modified_line_gets_conflict_markers(project) -> None:
     assert "# Exploitation du projet" in text and "# Exploitation du backend" in text
     # Seul le fichier modifié des deux côtés est en conflit
     assert _conflicted(project) == [page]
+
+
+@pytest.mark.parametrize("downloads", [True, False])
+def test_the_former_download_answer_is_taken_over(tmp_path: Path, downloads: bool) -> None:
+    source = snapshot_template(tmp_path / "source")
+    answers = {"project_name": "update-demo", "downloads": downloads}
+    project = render_project(source, tmp_path / "project", answers)
+    # Réponses telles qu'enregistrées avant les questions `storage` et `downloads`
+    page = project / ".copier-answers.yml"
+    recorded = yaml.safe_load(page.read_text(encoding="utf-8"))
+    del recorded["storage"], recorded["downloads"]
+    recorded["use_statflows_downloads"] = downloads
+    page.write_text(yaml.safe_dump(recorded, allow_unicode=True), encoding="utf-8")
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "generated")
+    _evolve(source, "# Exploitation\n", "# Exploitation\n\nSection ajoutée par le template.\n")
+
+    _update(project)
+
+    updated = yaml.safe_load(page.read_text(encoding="utf-8"))
+    assert updated["downloads"] is downloads and updated["storage"] == "ducklake"
+    assert "use_statflows_downloads" not in updated
+    assert (project / "update_demo" / "steps" / "downloads.py").exists() is downloads
+    assert (project / "update_demo" / "steps" / "series.py").exists() is not downloads
+    assert _conflicted(project) == []

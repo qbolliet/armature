@@ -13,12 +13,19 @@ The unit of freshness is the series. A series is forecast again when:
 from typing import Any, Dict, Mapping
 
 # Socle
+{%- if ducklake %}
 from armature.ducklake import DuckLakeTable
+{%- endif %}
 from armature.freshness import FreshnessRegistry, fingerprint, units_to_compute
+{%- if ducklake %}
 from armature.kedro.datasets import DuckLakeCatalogs
+{%- endif %}
 from armature.kedro.nodes import finish_step, force_spec, n_jobs_of, node_reporting, run_id
 
 # Modules du package
+{%- if not ducklake %}
+from {{ package_name }}.files import FileTables, ParquetTable
+{%- endif %}
 from {{ package_name }}.freshness_scope import SCOPE_FILTERS
 from {{ package_name }}.locations import location
 from {{ package_name }}.methodology import LOCK, NAIVE_FORECAST
@@ -31,8 +38,8 @@ NODE = "fit_forecasts"
 
 # Nœud : prévision des séries périmées
 def fit_forecasts_node(
-    observations: DuckLakeTable,
-    catalogs: DuckLakeCatalogs,
+    observations: {{ 'DuckLakeTable' if ducklake else 'ParquetTable' }},
+    {{ 'catalogs: DuckLakeCatalogs' if ducklake else 'tables: FileTables' }},
     registry: FreshnessRegistry,
     forecasts: Mapping[str, Any],
     runtime: Mapping[str, Any],
@@ -42,7 +49,7 @@ def fit_forecasts_node(
 
     Args:
         observations: Handle of the observations table (``series.observations``).
-        catalogs: Factory of the written handles (``ducklake.catalogs``).
+        {{ 'catalogs: Factory of the written handles (``ducklake.catalogs``)' if ducklake else 'tables: Factory of the written handles (``files.tables``)' }}.
         registry: Freshness registry of the forecasts (``state.forecasts``).
         forecasts: The ``forecasts`` parameters.
         runtime: ``runtime`` parameters (forcing, number of processes).
@@ -57,9 +64,13 @@ def fit_forecasts_node(
     reporting = node_reporting(NODE, tracking, sections=SECTIONS)
     frequency = str(forecasts["FREQUENCY"])
     # Lecture des observations : une table par projet, lue en entier (séries courtes)
+{%- if ducklake %}
     frames = series_frames(
         observations.query(f"SELECT * FROM {observations.qualified_name}"), forecasts["SERIES_KEYS"],
     )
+{%- else %}
+    frames = series_frames(observations.read(), forecasts["SERIES_KEYS"])
+{%- endif %}
     marks = upstream_marks(frames, frequency)
     # Empreinte : paramètres du modèle et révision du verrou méthodologique
     model = LOCK.revised(NAIVE_FORECAST, {
@@ -69,7 +80,7 @@ def fit_forecasts_node(
     plans = units_to_compute(
         list(marks), registry, marks, requested, force_spec(runtime, scope_filters=SCOPE_FILTERS), step=STEP,
     )
-    table = catalogs.table(location(forecasts))
+    table = {{ 'catalogs' if ducklake else 'tables' }}.table(location(forecasts))
     result = fit_forecasts(
         frames, plans, table, registry, params=forecasts, requested=requested, marks=marks,
         n_jobs=n_jobs_of(forecasts, runtime), run_id=run_id(),

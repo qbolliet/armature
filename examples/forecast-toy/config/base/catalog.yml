@@ -30,13 +30,13 @@ serving.tables:
 
 # Registres de fraîcheur, un fragment JSON par série
 state.series:
-  type: armature.kedro.datasets.FreshnessRegistryDataset
+  type: armature.kedro.registry_dataset.FreshnessRegistryDataset
   path_template: "forecast-toy/state/series/{series}.json"
   step: series
   bucket: example-bucket
   credentials: s3
 state.forecasts:
-  type: armature.kedro.datasets.FreshnessRegistryDataset
+  type: armature.kedro.registry_dataset.FreshnessRegistryDataset
   path_template: "forecast-toy/state/forecasts/{series}.json"
   step: forecasts
   bucket: example-bucket
@@ -44,7 +44,7 @@ state.forecasts:
 
 # Curseurs des étapes aval : la maintenance n'expire jamais un instantané encore à lire
 state.cursors:
-  type: armature.kedro.datasets.FreshnessRegistryDataset
+  type: armature.kedro.registry_dataset.FreshnessRegistryDataset
   path_template: "forecast-toy/state/cursors/{step}.json"
   step: cursors
   bucket: example-bucket

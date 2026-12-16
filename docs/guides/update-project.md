@@ -16,6 +16,9 @@ copier update --trust --vcs-ref v0.2.0    # version précise
 Les questions déjà répondues ne sont pas reposées (`--defaults`) ; une nouvelle question l'est,
 avec son défaut. Pour changer une réponse : `copier update --trust --data serving_reader=true`.
 
+La question `use_statflows_downloads` s'appelle `downloads` depuis la version 0.3 : la mise à jour
+reprend l'ancienne réponse, et un projet existant garde DuckLake (`storage: ducklake`).
+
 ## Conflits
 
 Un fichier modifié par le projet **et** par le template au même endroit reçoit des marqueurs de

@@ -28,5 +28,7 @@ jobs:
       # Schémas des CRD épinglés : ceux d'Argo suivent la version du contrôleur déployé
       crd-schema-location: "https://raw.githubusercontent.com/datreeio/CRDs-catalog/835b0c1e8d4112dd59617930f078aceb64003adf/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
       publish: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      # Étiquette v1.2.3 : le chart publié porte la version 1.2.3
+      tag-prefix: v
       oci-repository: oci://ghcr.io/example-org/charts
     secrets: inherit

@@ -6,8 +6,9 @@ config-check`` verifies that the catalog designates the same places.
 """
 # Importation des modules
 # Modules de base
-from typing import Any, Dict, Mapping
+from typing import Any, {% if ducklake %}Dict, {% endif %}Mapping
 
+{% if ducklake -%}
 # Socle
 from armature.ducklake import DuckLakeLocation
 
@@ -42,3 +43,24 @@ def serving_sources(parameters: Mapping[str, Any]) -> Dict[str, DuckLakeLocation
     """
     sources = [location(parameters["series"]), location(parameters["forecasts"])]
     return {source.catalog_alias: source for source in sources}
+{%- else -%}
+# Modules du package
+from {{ package_name }}.files import TableLocation
+
+
+# Emplacement de la table d'un bloc de paramètres
+def location(block: Mapping[str, Any]) -> TableLocation:
+    """Return the location of the table of a parameter block (its ``LOCATION`` key).
+
+    Args:
+        block: Parameter block (``series``, ``forecasts``).
+
+    Returns:
+        The location.
+
+    Examples:
+        >>> location({"LOCATION": {"folder": "p", "partition": ["series"], "bucket": None}}).folder
+        'p'
+    """
+    return TableLocation.of(block["LOCATION"])
+{%- endif %}

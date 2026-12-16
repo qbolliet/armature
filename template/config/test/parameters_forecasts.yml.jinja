@@ -2,6 +2,9 @@
 forecasts:
   LOCATION:
     bucket: null
+{%- if not ducklake %}
+    folder: "${ {{- kedro_namespace }}.test_root:}/datasets/forecasts"
+{%- endif %}
   REGISTRY:
     PATH_TEMPLATE: "${ {{- kedro_namespace }}.test_root:}/state/forecasts/{series}.json"
     BUCKET: null

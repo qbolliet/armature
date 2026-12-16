@@ -13,7 +13,7 @@ from {{ package_name }}.freshness_scope import SCOPE_FILTERS
 
 INVALIDATION = Invalidation(
     steps=(
-{%- if not use_statflows_downloads %}
+{%- if not downloads %}
         InvalidableStep("series", frozenset({"series"})),
 {%- endif %}
         InvalidableStep("forecasts", frozenset({"series"})),

@@ -23,17 +23,17 @@ serving.tables:
     forecasts: {dbname: forecast_toy_forecasts, catalog_alias: forecasts, schema: forecasts, bucket: null, data_path: forecast-toy/datasets/forecasts/}
 
 state.series:
-  type: armature.kedro.datasets.FreshnessRegistryDataset
+  type: armature.kedro.registry_dataset.FreshnessRegistryDataset
   path_template: "${forecast.test_root:}/state/series/{series}.json"
   step: series
 
 state.forecasts:
-  type: armature.kedro.datasets.FreshnessRegistryDataset
+  type: armature.kedro.registry_dataset.FreshnessRegistryDataset
   path_template: "${forecast.test_root:}/state/forecasts/{series}.json"
   step: forecasts
 
 state.cursors:
-  type: armature.kedro.datasets.FreshnessRegistryDataset
+  type: armature.kedro.registry_dataset.FreshnessRegistryDataset
   path_template: "${forecast.test_root:}/state/cursors/{step}.json"
   step: cursors
 
