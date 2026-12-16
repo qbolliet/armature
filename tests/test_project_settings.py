@@ -12,10 +12,13 @@ from typing import Dict
 
 import pytest
 
-from armature.freshness import ScopeFilter
-from armature.kedro.hooks import RunHooks
-from armature.kedro.mlflow_hook import GuardedMlflowHook
-from armature.kedro.settings import CONFIG_PATTERNS, ProjectSettings, project_settings
+# Réglages d'un projet : le hook de suivi vient de l'extra `mlflow`
+pytest.importorskip("kedro_mlflow")
+
+from armature.freshness import ScopeFilter  # noqa: E402
+from armature.kedro.hooks import RunHooks  # noqa: E402
+from armature.kedro.mlflow_hook import GuardedMlflowHook  # noqa: E402
+from armature.kedro.settings import CONFIG_PATTERNS, ProjectSettings, project_settings  # noqa: E402
 
 REGIONS = ScopeFilter("regions", ("region",))
 

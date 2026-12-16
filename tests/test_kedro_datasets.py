@@ -4,27 +4,35 @@ La poignée est éprouvée sur un vrai catalogue DuckLake fichier (fabrique de
 connecteurs de ``conftest``) : connexion à la demande, lecture à paramètres liés,
 existence, ajout de colonnes, upsert sans connexion ouverte. Les datasets sont éprouvés
 sans aucune connexion : instanciation, chargement d'une poignée, refus d'un DataFrame ou
-d'une autre table, registre de fraîcheur local.
+d'une autre table. Le dataset des registres de fraîcheur, qui n'a besoin d'aucun extra,
+est éprouvé par ``test_registry_dataset.py``.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
+import pickle
 
 import pandas as pd
 import pytest
 from kedro.io import DatasetError
 
 from armature.kedro.datasets import (
+    DuckLakeCatalogsDataset,
     DuckLakeTableDataset,
-    FreshnessRegistryDataset,
     ServingCatalogDataset,
-    s3_storage_options,
-    template_fields,
 )
-from armature.ducklake import DuckLakeLocation, DuckLakeTable, MissingCredentialsError
-from armature.freshness import FreshnessRegistry, RegistryEntry, Unit, utc_now
+from armature.ducklake import (
+    CheckedConnectorFactory,
+    DuckLakeLocation,
+    DuckLakeTable,
+    FileConnectorFactory,
+    MissingCredentialsError,
+    connector_factory_for,
+)
 from armature.serving import ServingCatalog
+
+# Tests propres à l'extra `ducklake`
+pytestmark = pytest.mark.ducklake
 
 LOCATION = {
     "dbname": "models", "catalog_alias": "models", "schema": "indicators",
@@ -48,7 +56,6 @@ class _ExplodingFactory:
 
 @pytest.fixture
 def lazy_table(file_connectors) -> DuckLakeTable:
-    pytest.importorskip("dt_ducklake_manager")
     location = DuckLakeLocation(**{**LOCATION, "schema": "s1"})
     return DuckLakeTable.lazy(location, {}, {}, connector_factory=file_connectors)
 
@@ -158,43 +165,6 @@ def test_table_dataset_rejects_an_invalid_location() -> None:
         DuckLakeTableDataset(location={"dbname": "x"})
 
 
-# ── FreshnessRegistryDataset ─────────────────────────────────────────────────
-
-
-def test_registry_dataset_round_trip(tmp_path: Path) -> None:
-    template = (tmp_path / "state" / "{edition}" / "{region}.json").as_posix()
-    dataset = FreshnessRegistryDataset(path_template=template, step="fit")
-    registry = dataset.load()
-    assert isinstance(registry, FreshnessRegistry)
-    unit = Unit.of(edition="E2017", region="north", item="01")
-    assert registry.shard_of(unit) == "E2017/north"
-    registry.upsert(RegistryEntry(unit, utc_now(), fingerprints={"R2": "abc"}))
-    dataset.save(registry)
-    assert (tmp_path / "state" / "E2017" / "north.json").exists()
-    # Rechargement : nouvelle instance, entrée relue depuis le fragment
-    assert dataset.load().get(unit).fingerprints == {"R2": "abc"}
-
-
-def test_registry_dataset_refuses_another_registry(tmp_path: Path) -> None:
-    dataset = FreshnessRegistryDataset(path_template="a/{edition}.json", step="prepare")
-    other = FreshnessRegistryDataset(path_template="b/{edition}.json", step="prepare").load()
-    with pytest.raises(DatasetError, match="returned for the dataset"):
-        dataset.save(other)
-    with pytest.raises(DatasetError, match="expects a FreshnessRegistry"):
-        dataset.save({})
-
-
-def test_s3_storage_options_and_template_fields() -> None:
-    assert s3_storage_options({"endpoint": "https://s3.example", "access_key_id": "k",
-                               "secret_access_key": "s", "session_token": "t"}) == {
-        "aws_access_key_id": "k", "aws_secret_access_key": "s", "aws_session_token": "t",
-        "endpoint_url": "https://s3.example",
-    }
-    assert s3_storage_options(None) is None
-    assert template_fields("example/state/scores/{TIME_PERIOD}.json") == ["TIME_PERIOD"]
-    assert template_fields("single.json") == []
-
-
 # ── ServingCatalogDataset ────────────────────────────────────────────────────
 
 
@@ -223,3 +193,28 @@ def test_serving_dataset_checks_identity() -> None:
         dataset.save(demo)
     with pytest.raises(DatasetError, match="expects a ServingCatalog"):
         dataset.save(_frame())
+
+
+# ── Fabrique des poignées écrites ────────────────────────────────────────────
+
+CATALOG_LOCATION = DuckLakeLocation(**LOCATION)
+
+
+def test_connector_factory_follows_the_credentials(tmp_path) -> None:
+    assert isinstance(connector_factory_for({"postgres": {}, "s3": {}}), CheckedConnectorFactory)
+    factory = connector_factory_for({"file_root": str(tmp_path)})
+    assert factory == pickle.loads(pickle.dumps(factory)) == FileConnectorFactory(str(tmp_path))
+    catalogs = DuckLakeCatalogsDataset(credentials={"file_root": str(tmp_path)}).load()
+    handle = catalogs.table(CATALOG_LOCATION)
+    assert handle.location == CATALOG_LOCATION and handle.connector_factory == factory
+    with pytest.raises(DatasetError):
+        DuckLakeCatalogsDataset().save(catalogs)
+
+
+def test_file_catalogs_are_written_and_read_back(tmp_path) -> None:
+    catalogs = DuckLakeCatalogsDataset(credentials={"file_root": str(tmp_path)}).load()
+    handle = catalogs.table(CATALOG_LOCATION)
+    handle.upsert(pd.DataFrame({"region": ["north", "south"], "score": [0.1, 0.2]}), ["region"])
+    assert handle.exists()
+    assert len(handle.query(f"SELECT * FROM {handle.qualified_name}")) == 2
+    assert (tmp_path / "models.sqlite").exists()

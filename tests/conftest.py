@@ -9,6 +9,7 @@ dépendent d'aucun projet : la suite s'exécute seule.
 from __future__ import annotations
 
 import contextlib
+import importlib.util
 import os
 import shlex
 import shutil
@@ -27,6 +28,27 @@ os.environ.setdefault("KEDRO_DISABLE_TELEMETRY", "true")
 os.environ.setdefault("MLFLOW_DISABLE_AGENT_HINT", "1")
 
 # ──────────────────────────────────────────────────────────────────────
+# Tests propres à un extra
+# ──────────────────────────────────────────────────────────────────────
+
+# Extra de chaque marqueur -> paquet dont la présence signale son installation
+EXTRA_PACKAGES = {"ducklake": "dt_ducklake_manager", "downloads": "statflows"}
+# Fixtures ouvrant un catalogue DuckLake : leurs tests reçoivent le marqueur `ducklake`
+DUCKLAKE_FIXTURES = {"ducklake_conn", "file_connectors", "serving_world"}
+
+
+def pytest_collection_modifyitems(items: List[pytest.Item]) -> None:
+    """Marque les tests des fixtures DuckLake et saute ceux dont l'extra n'est pas installé."""
+    missing = {marker for marker, package in EXTRA_PACKAGES.items() if importlib.util.find_spec(package) is None}
+    for item in items:
+        if DUCKLAKE_FIXTURES.intersection(getattr(item, "fixturenames", ())):
+            item.add_marker(pytest.mark.ducklake)
+        for marker in missing:
+            if item.get_closest_marker(marker):
+                item.add_marker(pytest.mark.skip(reason=f"extra `{marker}` absent"))
+
+
+# ──────────────────────────────────────────────────────────────────────
 # S3 simulé (moto)
 # ──────────────────────────────────────────────────────────────────────
 
@@ -36,10 +58,10 @@ BUCKET = "test-bucket"
 
 @pytest.fixture
 def aws_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Renseigne les variables d'environnement AWS factices attendues par ``S3Connection``.
+    """Renseigne des variables d'environnement AWS factices.
 
-    ``statflows.storage.S3Connection`` lit ``os.environ[...]`` dès qu'un argument S3 vaut
-    ``None`` : des valeurs factices évitent toute ``KeyError``.
+    Le stockage JSON des registres (celui du socle comme celui de ``statflows``) lit ces
+    variables dès qu'un argument S3 est absent, et lève une ``KeyError`` sans elles.
     """
     monkeypatch.setenv("AWS_S3_ENDPOINT", "s3.amazonaws.com")
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
@@ -88,13 +110,12 @@ def ducklake_conn(tmp_path: Path) -> Iterator[Tuple[Any, str]]:
 
     Reproduit le montage d'une session (``duckdb.connect(":memory:")`` +
     ``INSTALL/LOAD ducklake`` + ``ATTACH 'ducklake:...'``) sans passer par le connecteur
-    externe. Test sauté si l'extension ``ducklake`` ou ``dt_ducklake_manager`` manque.
+    externe. Test sauté si l'extra ``ducklake`` ou l'extension DuckDB manque.
 
     Yields:
         Tuple ``(conn, catalog_alias)`` ; la connexion est positionnée sur ``db.main``
         et le schéma ``s1`` est déjà créé.
     """
-    pytest.importorskip("dt_ducklake_manager")
     import duckdb
 
     catalog_path = tmp_path / "catalog.ducklake"
@@ -208,8 +229,7 @@ def build_serving_world(root: Path) -> ServingWorld:
     Returns:
         Le monde de service prêt à publier.
     """
-    pytest.importorskip("dt_ducklake_manager")
-    from statflows.storage.ducklake.tables import write_dataframe
+    from dt_ducklake_manager.tables import write_dataframe
 
     from armature.ducklake import DuckLakeLocation
     from armature.serving import ServingCatalog
@@ -372,6 +392,8 @@ def config_project(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
         Le nom du paquet du projet, à passer en ``package=`` aux fonctions de
         chargement de la configuration.
     """
+    # Réglages d'un projet : fournis par l'extra `mlflow`
+    pytest.importorskip("kedro_mlflow")
     root = tmp_path_factory.mktemp("config_project")
     (root / "pyproject.toml").write_text(
         f'[tool.kedro]\npackage_name = "{CONFIG_PACKAGE}"\nproject_name = "{CONFIG_PACKAGE}"\n'
@@ -459,7 +481,7 @@ TEMPLATE_PATHS = ("copier.yml", "template")
 # Identité des commits des dépôts temporaires (aucune configuration git globale requise)
 GIT_IDENTITY = ["-c", "user.name=armature-tests", "-c", "user.email=tests@example.org", "-c", "commit.gpgsign=false"]
 
-# Jeux de réponses du smoke : cadences, téléchargements et lecteur du service variés
+# Jeux de réponses du smoke : stockage, cadences, téléchargements et lecteur du service variés
 ANSWER_SETS: Dict[str, Dict[str, Any]] = {
     # Mensuel, séries simulées, aucun lecteur du service
     "monthly": {
@@ -469,7 +491,7 @@ ANSWER_SETS: Dict[str, Dict[str, Any]] = {
     # Trimestriel, téléchargements statflows, frontend lecteur du service
     "quarterly-downloads": {
         "project_name": "smoke-downloads",
-        "use_statflows_downloads": True,
+        "downloads": True,
         "statflows_provider": "oecd",
         "serving_reader": True,
         "frontend_url": "https://dashboard.example.org",
@@ -483,6 +505,12 @@ ANSWER_SETS: Dict[str, Dict[str, Any]] = {
             {"name": "monthly", "cron": "0 6 5 * *"},
             {"name": "quarterly", "cron": "0 6 10 1,4,7,10 *"},
         ],
+    },
+    # Mensuel, séries simulées, tables Parquet : ni DuckLake, ni PostgreSQL
+    "files": {
+        "project_name": "smoke-files",
+        "storage": "none",
+        "entry_points": [{"name": "monthly", "cron": "0 6 5 * *"}],
     },
 }
 

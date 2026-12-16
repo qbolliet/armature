@@ -20,6 +20,9 @@ from armature.ducklake import (
     s3_credentials_from_env,
 )
 
+# Tests propres à l'extra `ducklake`
+pytestmark = pytest.mark.ducklake
+
 
 # Environnement minimal complet (sans jeton de session ni rôle d'administration)
 _PG_ENV = {

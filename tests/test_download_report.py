@@ -8,9 +8,14 @@ from __future__ import annotations
 from typing import Optional
 
 import pytest
-from statflows.core.reports import DownloadReport, QueryReport
+pytest.importorskip("statflows")
 
-from armature.steps.downloads import DownloadFailureError, check_download_report
+from statflows.core.reports import DownloadReport, QueryReport  # noqa: E402
+
+from armature.steps.downloads import DownloadFailureError, check_download_report  # noqa: E402
+
+# Tests propres à l'extra `downloads`
+pytestmark = pytest.mark.downloads
 
 
 def _report(n_ok: int, n_failed: int, error_type: str = "RuntimeError") -> DownloadReport:

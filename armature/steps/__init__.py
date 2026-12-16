@@ -8,10 +8,16 @@ source (query planner protocol, incremental download, metrics, failure
 policy); :mod:`armature.steps.serving` the rendering and transactional
 publication of the served tables.
 
-The download and serving steps are imported from their modules and not
-re-exported here, so that importing :mod:`armature.steps` does not import
-``statflows``' download machinery.
+Only the run contract belongs to the core of the package. The other steps need
+an extra (``ducklake`` for the maintenance and the publication, ``downloads``
+for the download step) and are imported from their modules;
+``armature.steps.run_maintenance`` is resolved on first use.
 """
+# Importation des modules
+# Modules de base
+from importlib import import_module
+from typing import Any
+
 # Importation des éléments d'intérêt du sous-module
 # Résultat d'une étape et runs de ses unités
 from .result import (
@@ -25,9 +31,6 @@ from .result import (
     mark,
     shared_runs,
 )
-# Maintenance des catalogues DuckLake
-from .maintenance import run_maintenance
-
 # Réexport des éléments d'intérêt du sous-module
 __all__ = [
     # Résultat d'une étape et runs de ses unités
@@ -40,6 +43,28 @@ __all__ = [
     "failure_message",
     "mark",
     "shared_runs",
-    # Maintenance des catalogues DuckLake
+    # Maintenance des catalogues DuckLake (extra `ducklake`)
     "run_maintenance",
 ]
+
+
+# Fonction de résolution différée de l'étape de maintenance
+def __getattr__(name: str) -> Any:
+    """Resolve ``run_maintenance`` on first use.
+
+    The module of the step needs the ``ducklake`` extra: importing it with the
+    package would load the DuckLake modules into every project, those without
+    DuckLake included.
+
+    Args:
+        name: Attribute name.
+
+    Returns:
+        The attribute.
+
+    Raises:
+        AttributeError: If the package has no such attribute.
+    """
+    if name == "run_maintenance":
+        return import_module("armature.steps.maintenance").run_maintenance
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -22,7 +22,7 @@ import pytest
 import yaml
 
 # Chaque commande démarre un interpréteur et charge Kedro et ses greffons
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.ducklake]
 
 NAMESPACE = "toy"
 PACKAGE = "toy_project"
@@ -274,7 +274,6 @@ def test_config_check_compares_the_catalog_to_the_parameters(project: Path, tmp_
 def test_python_m_runs_the_pipeline_with_tracking(
     project: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pytest.importorskip("dt_ducklake_manager")
     mlflow = pytest.importorskip("mlflow")
     uri = (tmp_path / "mlruns").as_uri()
     _ok(_run(

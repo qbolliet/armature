@@ -28,12 +28,9 @@ from typing import (
     Tuple,
 )
 
-# Stockage JSON local ou S3 (écriture atomique) et normalisation des noms de fragments
-from statflows.core.registry import sanitize_shard
-from statflows.storage.json import Loader, Saver
-
 # Modules du package
 from armature.freshness.fingerprint import format_instant, name_matches, parse_instant
+from armature.freshness.storage import JsonLoader, JsonSaver, sanitize_shard
 
 # Import réservé au typage : le forçage dépend lui-même des unités de ce module
 if TYPE_CHECKING:
@@ -252,8 +249,10 @@ class FreshnessRegistry:
         shard_of: Function giving the fragment label of a unit, recorded in the
             ``fragment`` field of the file (for readers; the path comes from
             the template).
-        loader: JSON loader (a fresh one by default).
-        saver: JSON saver (a fresh one by default).
+        loader: JSON loader, a fresh :class:`~armature.freshness.storage.JsonLoader`
+            by default; any object with the same methods and attributes is accepted.
+        saver: JSON saver, a fresh :class:`~armature.freshness.storage.JsonSaver`
+            by default; same remark.
         storage_options: S3 connection arguments forwarded to the loader and
             the saver (``endpoint_url``…); ``None`` relies on the environment.
 
@@ -274,16 +273,16 @@ class FreshnessRegistry:
         step: str,
         shard_of: Callable[[Unit], str],
         *,
-        loader: Optional[Loader] = None,
-        saver: Optional[Saver] = None,
+        loader: Optional[JsonLoader] = None,
+        saver: Optional[JsonSaver] = None,
         storage_options: Optional[Mapping[str, Any]] = None,
     ) -> None:
         self.path_template = _posix(path_template)
         self.bucket = bucket
         self.step = step
         self.shard_of = shard_of
-        self.loader = loader or Loader()
-        self.saver = saver or Saver()
+        self.loader = loader or JsonLoader()
+        self.saver = saver or JsonSaver()
         self.storage_options = dict(storage_options or {})
         # Fragments chargés : chemin -> {clé d'unité -> entrée}
         self._fragments: Dict[str, Dict[str, RegistryEntry]] = {}
@@ -505,6 +504,7 @@ class FreshnessRegistry:
         if not hasattr(self.loader, "s3"):
             self.loader.connect(**self.storage_options)
         prefix = directory.rstrip("/") + "/" if directory else ""
+        # Client boto3 du socle, ou système de fichiers s3fs d'un chargeur fourni par l'appelant
         if self.loader.s3_package == "boto3":
             keys: List[str] = []
             paginator = self.loader.s3.get_paginator("list_objects_v2")
@@ -566,7 +566,7 @@ def _interleave(template: str) -> List[str]:
 
 
 # Chargeur JSON inerte (doctests et tests : registre vide sans I/O)
-class _EmptyLoader(Loader):
+class _EmptyLoader(JsonLoader):
     """JSON loader returning nothing (every fragment is absent)."""
 
     def load(self, *args: Any, **kwargs: Any) -> None:  # type: ignore[override]

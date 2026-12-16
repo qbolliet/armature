@@ -15,6 +15,9 @@ import pytest
 
 from armature.ducklake import maintenance as ops
 
+# Tests propres à l'extra `ducklake`
+pytestmark = pytest.mark.ducklake
+
 ALIAS = "db"
 SCHEMA = "s1"
 NOW = datetime(2026, 10, 11, 12, 0, tzinfo=timezone.utc)

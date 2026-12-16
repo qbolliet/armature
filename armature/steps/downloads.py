@@ -23,6 +23,8 @@ being retried at the next run. The caller therefore receives a report even when
 every query failed. Turning that report into a process exit status is a policy
 decision that belongs to the caller, hence this module rather than ``statflows``.
 
+The module needs the ``downloads`` extra, which provides ``statflows``.
+
 ``download_updates`` sorts the never-downloaded queries first with a stable
 sort: the order of the planned list is therefore the catch-up order.
 
@@ -48,14 +50,16 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Protocol, Seque
 # Modules de manipulation de données
 import pandas as pd
 
-# Modules d'acquisition des données (statflows)
-from statflows.core.download import download_updates
-from statflows.core.reports import QueryReport
-
 # Modules du package
 from armature.ducklake import download_buffering_options
+from armature.extras import requires_extra
 from armature.steps.result import StepProgress, StepResult, capturing, mark
 from armature.tracking import RunTracker, log_metrics_series, rekey_metrics
+
+# Modules d'acquisition des données (statflows)
+with requires_extra("downloads"):
+    from statflows.core.download import download_updates
+    from statflows.core.reports import QueryReport
 
 # Initialisation du logger
 logger = logging.getLogger(__name__)

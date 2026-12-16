@@ -9,25 +9,25 @@ dataset must designate (a mapping ``dataset name -> expectation``);
 catalog, without opening any connection. Used by the ``config-check`` command
 of the project (see :func:`armature.kedro.cli.make_cli`) and by its tests.
 
-What a dataset designates (:func:`designated`):
+What a dataset designates (:func:`designated`) is the value of its
+``designation()`` method:
 
 * :class:`~armature.kedro.datasets.DuckLakeTableDataset` — its
   :class:`~armature.ducklake.DuckLakeLocation`;
-* :class:`~armature.kedro.datasets.FreshnessRegistryDataset` — an
+* :class:`~armature.kedro.registry_dataset.FreshnessRegistryDataset` — an
   :class:`ExpectedRegistry`;
 * :class:`~armature.kedro.datasets.ServingCatalogDataset` — an
   :class:`ExpectedServing`;
-* any other dataset exposing a ``designation()`` method (a dataset of the
-  project) — the value it returns;
-* otherwise, the name of its class.
+* a dataset of the project — whatever its own method returns;
+* a dataset without such a method — the name of its class.
+
+The checks know no dataset class, hence no storage: they work in a project
+without DuckLake.
 """
 # Importation des modules
 # Modules de base
 from dataclasses import dataclass, field
 from typing import Any, List, Mapping, Optional
-
-# Modules internes
-from armature.ducklake import DuckLakeLocation
 
 
 # Attendu d'un registre de fraîcheur
@@ -52,12 +52,13 @@ class ExpectedServing:
     """What the serving-catalog dataset must designate.
 
     Attributes:
-        location: The serving catalog and schema.
-        sources: Source catalogs attached read-only, by alias.
+        location: The serving catalog and schema
+            (:class:`~armature.ducklake.DuckLakeLocation`).
+        sources: Source catalogs attached read-only, by alias (same type).
     """
 
-    location: DuckLakeLocation
-    sources: Mapping[str, DuckLakeLocation] = field(default_factory=dict)
+    location: Any
+    sources: Mapping[str, Any] = field(default_factory=dict)
 
 
 # Fonction de lecture de ce que désigne un dataset instancié
@@ -72,25 +73,11 @@ def designated(dataset: Any) -> Any:
         connected.
 
     Examples:
-        >>> from armature.kedro.datasets import FreshnessRegistryDataset
+        >>> from armature.kedro.registry_dataset import FreshnessRegistryDataset
         >>> designated(FreshnessRegistryDataset(path_template="state/{edition}.json", step="fit"))
         ExpectedRegistry(path_template='state/{edition}.json', bucket=None, step='fit')
     """
-    from armature.kedro.datasets import (
-        DuckLakeTableDataset,
-        FreshnessRegistryDataset,
-        ServingCatalogDataset,
-    )
-
-    if isinstance(dataset, DuckLakeTableDataset):
-        return dataset.location
-    if isinstance(dataset, FreshnessRegistryDataset):
-        registry = dataset.load()
-        return ExpectedRegistry(registry.path_template, registry.bucket, registry.step)
-    if isinstance(dataset, ServingCatalogDataset):
-        catalog = dataset.load()
-        return ExpectedServing(catalog.location, dict(catalog.sources))
-    # Dataset propre au projet : il décrit lui-même ce qu'il désigne
+    # Le dataset décrit lui-même ce qu'il désigne : aucune classe n'est connue ici
     designation = getattr(dataset, "designation", None)
     if callable(designation):
         return designation()

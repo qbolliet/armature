@@ -8,36 +8,12 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from armature.ducklake import (
-    BorrowedReader,
-    ConnectionReader,
-    DuckLakeLocation,
-    DuckLakeTable,
-    attached_catalog_alias,
-)
 from armature.tracking.publish import build_step_report
 from armature.steps.result import StepResult, failure_message, mark, shared_runs
 from armature.tracking import CapturingTracker
 from armature.tracking.sections import SectionsRegistry
 
 ROOT = Path(__file__).resolve().parents[1]
-LOCATION = DuckLakeLocation(
-    dbname="scores", catalog_alias="scores", schema="indicators",
-    bucket=None, data_path="data",
-)
-
-
-class _Connector:
-    """Connecteur factice : alias propre, aucune connexion réelle."""
-
-    catalog_alias = "attached"
-
-    def connect(self):  # pragma: no cover - jamais appelé
-        raise AssertionError("no connection expected")
-
-
-def _factory(location, pg, s3, **kwargs):
-    return _Connector()
 
 
 def test_raise_if_failed_is_silent_without_failures() -> None:
@@ -113,25 +89,6 @@ def test_step_report_uses_the_layout_and_the_run_metrics() -> None:
     # Mise en page de l'étape du résultat, sur les métriques de l'étape et du run
     assert report.key_figures == ["1 échec(s)"] and report.sections == []
     assert seen["metrics"] == {"serving/n_failures": 1.0, "run/duration_seconds": 3.0}
-
-
-def test_lazy_handle_reader_is_picklable_and_borrowed_one_lends_its_connection() -> None:
-    import pickle
-
-    lazy = DuckLakeTable.lazy(LOCATION, None, None, connector_factory=_factory)
-    reader = lazy.reader(["SELECT 1"])
-    assert isinstance(reader, ConnectionReader) and reader.setup_statements == ("SELECT 1",)
-    pickle.loads(pickle.dumps(reader))
-    borrowed = DuckLakeTable("conn", "db", "indicators")
-    assert isinstance(borrowed.reader(), BorrowedReader)
-    with pytest.raises(RuntimeError, match="borrows a connection"):
-        borrowed.connector()
-
-
-def test_attached_alias_is_the_connector_one() -> None:
-    lazy = DuckLakeTable.lazy(LOCATION, None, None, connector_factory=_factory)
-    assert attached_catalog_alias(lazy) == "attached"
-    assert attached_catalog_alias(DuckLakeTable("conn", "db", "indicators")) == "db"
 
 
 def test_step_functions_never_read_the_environment() -> None:

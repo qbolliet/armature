@@ -16,7 +16,6 @@ from types import SimpleNamespace
 import pytest
 from click.testing import CliRunner
 
-from armature.ducklake.cursors import StepCursors
 from armature.freshness import (
     ForceSpec,
     FreshnessRegistry,
@@ -25,6 +24,7 @@ from armature.freshness import (
     Unit,
     units_to_compute,
 )
+from armature.freshness.cursors import cursor_unit
 from armature.kedro.invalidation import (
     InvalidableStep,
     Invalidation,
@@ -146,15 +146,16 @@ def test_reset_cursor_invalidates_the_cursors_of_the_step(tmp_path: Path) -> Non
 
     registry = _cursors_registry()
     for step in ("fit", "prepare"):
-        unit = Unit.of(step=step, catalog="lake", schema="s1")
+        unit = cursor_unit(step, "lake", "s1")
         registry.upsert(RegistryEntry(unit, T0, fingerprints={}, reason="changes", extra={"snapshot": 3, "fingerprint": "f"}))
     registry.save()
 
     outcome = invalidate(INVALIDATION, "fit", load=lambda name: _cursors_registry(), reset_cursor=True)
     assert outcome.cursors and [unit.get("step") for unit in outcome.units] == ["fit"]
-    reread = StepCursors(_cursors_registry(), "fit")
-    assert reread.entry("lake", "s1").extra["fingerprint"] != "f"
-    assert StepCursors(_cursors_registry(), "prepare").entry("lake", "s1").extra["fingerprint"] == "f"
+    # Instantané lu conservé, empreinte remplacée, autre étape intacte
+    reread = _cursors_registry()
+    assert reread.get(cursor_unit("fit", "lake", "s1")).extra == {"snapshot": 3, "fingerprint": "invalidated"}
+    assert reread.get(cursor_unit("prepare", "lake", "s1")).extra["fingerprint"] == "f"
 
 
 def test_outcome_lines_announce_the_recomputation() -> None:

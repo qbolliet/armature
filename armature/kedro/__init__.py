@@ -10,13 +10,15 @@ declarations to the modules below and keeps only its own configuration:
   would, outside a session (:func:`~armature.kedro.config.load_parameters`);
 - :mod:`armature.kedro.hooks` and :mod:`armature.kedro.mlflow_hook` — run
   hooks (tags, context, parallelism, failures) and the guarded MLflow hook;
-- :mod:`armature.kedro.datasets` and :mod:`armature.kedro.mlflow_datasets` —
-  datasets of the DuckLake tables, freshness registries, serving catalog,
-  client factories and tracking outputs of the nodes;
+- :mod:`armature.kedro.registry_dataset` and :mod:`armature.kedro.mlflow_datasets` —
+  datasets of the freshness registries and of the tracking outputs of the nodes;
+- :mod:`armature.kedro.datasets` and :mod:`armature.kedro.client_dataset` —
+  datasets of the DuckLake tables and serving catalog (extra ``ducklake``) and of
+  the API clients (extra ``downloads``);
 - :mod:`armature.kedro.nodes` — shared plumbing of the nodes (reporting
   outputs, failure order, run settings);
 - :mod:`armature.kedro.pipelines.maintenance` — factory of the
-  end-of-workflow maintenance pipeline;
+  end-of-workflow maintenance pipeline (extra ``ducklake``);
 - :mod:`armature.kedro.cli` — :func:`~armature.kedro.cli.make_cli`, the
   commands of the project (``kedro <namespace> …``), with
   :mod:`armature.kedro.config_check`, :mod:`armature.kedro.docs_config` and

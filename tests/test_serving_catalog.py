@@ -15,6 +15,9 @@ import pytest
 
 from armature.serving import ServingPublicationError, ServingTableSpec
 
+# Tests propres à l'extra `ducklake`
+pytestmark = pytest.mark.ducklake
+
 # Requête source : grille de l'entrepôt (deux années, 2019 et 2023), une mesure
 _SOURCE = """
     SELECT CAST(substr(CAST(p."TIME_PERIOD" AS VARCHAR), 1, 4) AS INTEGER) AS year,

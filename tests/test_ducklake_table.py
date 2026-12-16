@@ -15,9 +15,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
-pytest.importorskip("dt_ducklake_manager")
+from armature.ducklake import (
+    BorrowedReader,
+    ConnectionReader,
+    DuckLakeLocation,
+    DuckLakeTable,
+    attached_catalog_alias,
+)
 
-from armature.ducklake import DuckLakeTable, workflow_run_id  # noqa: E402
+# Tests propres à l'extra `ducklake`
+pytestmark = pytest.mark.ducklake
 
 # Clé primaire de la table de test
 KEYS = ["region", "item"]
@@ -170,6 +177,41 @@ def test_writer_binds_the_options(ducklake_conn) -> None:
     assert _read(conn, alias)["SCORE"].tolist() == [0.2]
 
 
-def test_workflow_run_id() -> None:
-    assert workflow_run_id({"WORKFLOW_ID": "wf-7"}) == "wf-7"
-    assert workflow_run_id({"WORKFLOW_ID": ""}) is None
+# ── Lecteurs et alias des poignées ───────────────────────────────────────────
+
+LOCATION = DuckLakeLocation(
+    dbname="scores", catalog_alias="scores", schema="indicators",
+    bucket=None, data_path="data",
+)
+
+
+class _Connector:
+    """Connecteur factice : alias propre, aucune connexion réelle."""
+
+    catalog_alias = "attached"
+
+    def connect(self):  # pragma: no cover - jamais appelé
+        raise AssertionError("no connection expected")
+
+
+def _factory(location, pg, s3, **kwargs):
+    return _Connector()
+
+
+def test_lazy_handle_reader_is_picklable_and_borrowed_one_lends_its_connection() -> None:
+    import pickle
+
+    lazy = DuckLakeTable.lazy(LOCATION, None, None, connector_factory=_factory)
+    reader = lazy.reader(["SELECT 1"])
+    assert isinstance(reader, ConnectionReader) and reader.setup_statements == ("SELECT 1",)
+    pickle.loads(pickle.dumps(reader))
+    borrowed = DuckLakeTable("conn", "db", "indicators")
+    assert isinstance(borrowed.reader(), BorrowedReader)
+    with pytest.raises(RuntimeError, match="borrows a connection"):
+        borrowed.connector()
+
+
+def test_attached_alias_is_the_connector_one() -> None:
+    lazy = DuckLakeTable.lazy(LOCATION, None, None, connector_factory=_factory)
+    assert attached_catalog_alias(lazy) == "attached"
+    assert attached_catalog_alias(DuckLakeTable("conn", "db", "indicators")) == "db"
