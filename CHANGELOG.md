@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.3.0](https://github.com/qbolliet/armature/compare/v0.2.0...v0.3.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* install armature[ducklake] for DuckLake tables, cursors, serving and maintenance, and armature[downloads] for statflows downloads. DuckLake access now requires dt-ducklake-manager 0.7.1. Python 3.14 is no longer supported: requires-python is >=3.13,<3.14.
+
+### Features
+
+* **chart:** make the PostgreSQL pre-flight optional ([4afe801](https://github.com/qbolliet/armature/commit/4afe801b764939b0166d41ffb95e339c72191108))
+* **ci:** refuse to publish a chart whose version is not the tag ([4b1cbb0](https://github.com/qbolliet/armature/commit/4b1cbb039d3df40e5aee59ea0f9bd49d29a0fa99))
+* move DuckLake and statflows to optional extras ([4bc893f](https://github.com/qbolliet/armature/commit/4bc893f0cab1ab071219c6f7ff2290df1ffbdd59))
+* **template:** ask for the storage and the downloads of a project ([0e28e75](https://github.com/qbolliet/armature/commit/0e28e75e835eb6b0643edc243fdf318c1b77a9ef))
+
+
+### Documentation
+
+* explain which extras a project needs ([38088a0](https://github.com/qbolliet/armature/commit/38088a028e4733bbba1d37cf41fb776fed3fea9c))
+
 ## [0.2.0](https://github.com/qbolliet/armature/compare/v0.1.0...v0.2.0) (2026-12-08)
 
 
