@@ -1,4 +1,4 @@
-"""Options d'écriture transmises à ``statflows`` : téléchargements et étapes de calcul.
+"""Options d'écriture DuckLake : téléchargements et étapes de calcul.
 
 - ``download_buffering_options`` : bloc ``BUFFERING`` d'une configuration de
   téléchargement → arguments de ``download_updates`` ;
@@ -13,9 +13,15 @@ from typing import Any
 
 import pandas as pd
 import pytest
-from statflows.storage.ducklake.tables import FACT_TABLE, write_dataframe
 
-from armature.ducklake import compute_write_options, download_buffering_options
+pytest.importorskip("dt_ducklake_manager")
+
+from dt_ducklake_manager.tables import FACT_TABLE, write_dataframe  # noqa: E402
+
+from armature.ducklake import compute_write_options, download_buffering_options  # noqa: E402
+
+# Tests propres à l'extra `ducklake`
+pytestmark = pytest.mark.ducklake
 
 
 def _shard_key(query: Any) -> str:

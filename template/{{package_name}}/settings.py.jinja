@@ -16,7 +16,7 @@ from {{ package_name }}.freshness_scope import SCOPE_FILTERS
 
 _SETTINGS = project_settings(
     "{{ kedro_namespace }}",
-    # Racine de l'environnement `test` : catalogues, registres et MLflow sous ce dossier
+    # Racine de l'environnement `test` : tables, registres et MLflow sous ce dossier
     test_root_env="{{ test_root_env }}",
     # Périmètre du forçage, enregistré en tag `forced` des runs MLflow
     scope_filters=SCOPE_FILTERS,

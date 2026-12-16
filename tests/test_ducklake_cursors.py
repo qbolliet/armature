@@ -41,12 +41,15 @@ from armature.freshness import (
     upstream_mark_is_newer,
 )
 
+# Tests propres à l'extra `ducklake`
+pytestmark = pytest.mark.ducklake
+
 KEYS = ["geo", "TIME_PERIOD"]
 BASE = {("FR", "2020"): 1.0, ("FR", "2021"): 2.0, ("DE", "2022"): 3.0}
 
 
 def _write(conn, alias: str, values) -> None:
-    from statflows.storage.ducklake.tables import write_dataframe
+    from dt_ducklake_manager.tables import write_dataframe
 
     frame = pd.DataFrame(
         [{"geo": geo, "TIME_PERIOD": period, "OBS_VALUE": value} for (geo, period), value in values.items()]
@@ -70,7 +73,6 @@ def _read(cursors: StepCursors, conn, alias: str, pinned=None, fingerprint="f"):
 
 
 def test_cursor_lifecycle(ducklake_conn, tmp_path: Path) -> None:
-    pytest.importorskip("dt_ducklake_manager")
     conn, alias = ducklake_conn
     _write(conn, alias, BASE)
     cursors = _cursors(tmp_path)
@@ -108,7 +110,6 @@ def test_cursor_lifecycle(ducklake_conn, tmp_path: Path) -> None:
 
 
 def test_expired_snapshots_fall_back_to_a_full_recomputation(ducklake_conn, tmp_path: Path) -> None:
-    pytest.importorskip("dt_ducklake_manager")
     conn, alias = ducklake_conn
     _write(conn, alias, BASE)
     cursors = _cursors(tmp_path)

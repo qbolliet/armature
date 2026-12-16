@@ -2,7 +2,10 @@
 series:
   LOCATION:
     bucket: null
-{%- if use_statflows_downloads %}
+{%- if not ducklake %}
+    folder: "${ {{- kedro_namespace }}.test_root:}/datasets/series"
+{%- endif %}
+{%- if downloads %}
   DOWNLOAD:
     DOWNLOADS:
       SERIES:

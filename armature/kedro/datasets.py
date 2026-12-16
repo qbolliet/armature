@@ -22,17 +22,21 @@ inputs / outputs, kedro-viz draws the lineage, and argo-kedro derives the task
 dependencies (a handle reloads identically in another pod). No dataset opens a
 connection when it is instantiated, so the catalog can be built without any
 secret (documentation build, configuration checks).
+
+The DuckLake datasets need the ``ducklake`` extra as soon as their handle opens a
+connection, not before. Two datasets have a module of their own and are also
+reachable here, under the name the catalogs have always used:
+:class:`~armature.kedro.registry_dataset.FreshnessRegistryDataset`, which needs
+no extra, and :class:`~armature.kedro.client_dataset.ClientFactoryDataset`, which
+needs the ``downloads`` extra and is resolved on first use.
 """
 # Importation des modules
 # Modules de base
-import string
-from typing import Any, Dict, List, Mapping, Optional
+from importlib import import_module
+from typing import TYPE_CHECKING, Any, Dict, Mapping, Optional
 
 # Kedro
 from kedro.io import AbstractDataset, DatasetError
-
-# Fabrique de clients (acquisition des données brutes)
-from statflows import ClientFactory
 
 # Modules internes
 from armature.ducklake import (
@@ -41,8 +45,44 @@ from armature.ducklake import (
     FileConnectorFactory,
     connector_factory_for,
 )
-from armature.freshness import FreshnessRegistry, Unit
+from armature.kedro.config_check import ExpectedServing
+# Registres de fraîcheur : dataset du cœur, réexporté
+from armature.kedro.registry_dataset import FreshnessRegistryDataset, s3_storage_options, template_fields
 from armature.serving import ServingCatalog
+
+if TYPE_CHECKING:
+    from armature.kedro.client_dataset import ClientFactoryDataset
+
+# Éléments d'intérêt du module
+__all__ = [
+    "ClientFactoryDataset",
+    "DuckLakeCatalogs",
+    "DuckLakeCatalogsDataset",
+    "DuckLakeTableDataset",
+    "FreshnessRegistryDataset",
+    "ServingCatalogDataset",
+    "s3_storage_options",
+    "template_fields",
+]
+
+
+# Fonction de résolution différée du dataset des clients d'API
+def __getattr__(name: str) -> Any:
+    """Resolve ``ClientFactoryDataset`` on first use (extra ``downloads``).
+
+    Args:
+        name: Attribute name.
+
+    Returns:
+        The attribute.
+
+    Raises:
+        AttributeError: If the module has no such attribute.
+        ImportError: If the ``downloads`` extra is not installed.
+    """
+    if name == "ClientFactoryDataset":
+        return import_module("armature.kedro.client_dataset").ClientFactoryDataset
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 # Fonction de séparation des identifiants composés d'un catalogue DuckLake
@@ -119,6 +159,15 @@ class DuckLakeTableDataset(AbstractDataset[DuckLakeTable, DuckLakeTable]):
         """Location of the table designated by the dataset."""
         return self._location
 
+    # Désignation comparée aux attendus du projet
+    def designation(self) -> DuckLakeLocation:
+        """Return what the dataset designates, for the checks of the catalog.
+
+        Returns:
+            The location of the table.
+        """
+        return self._location
+
     # Chargement : poignée paresseuse
     def load(self) -> DuckLakeTable:
         """Return a lazy handle on the table (no connection opened).
@@ -167,153 +216,6 @@ class DuckLakeTableDataset(AbstractDataset[DuckLakeTable, DuckLakeTable]):
         }
 
 
-# Fonction de construction des options S3 du chargeur JSON
-def s3_storage_options(s3: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
-    """Translate the ``s3`` credentials into ``statflows`` JSON loader options.
-
-    Args:
-        s3: ``s3`` entry of ``credentials.yml``.
-
-    Returns:
-        ``aws_access_key_id``, ``aws_secret_access_key``, ``aws_session_token``
-        (when set) and ``endpoint_url`` (``https://`` added to a bare host);
-        ``None`` without access key, the loader then relying on the
-        environment.
-
-    Examples:
-        >>> s3_storage_options({"endpoint": "minio.example", "access_key_id": "k",
-        ...                     "secret_access_key": "s", "session_token": None})
-        {'aws_access_key_id': 'k', 'aws_secret_access_key': 's', 'endpoint_url': 'https://minio.example'}
-        >>> s3_storage_options({"access_key_id": ""}) is None
-        True
-    """
-    s3 = s3 or {}
-    if not s3.get("access_key_id"):
-        return None
-    options: Dict[str, Any] = {
-        "aws_access_key_id": s3["access_key_id"],
-        "aws_secret_access_key": s3.get("secret_access_key"),
-    }
-    if s3.get("session_token"):
-        options["aws_session_token"] = s3["session_token"]
-    endpoint = s3.get("endpoint")
-    if endpoint:
-        options["endpoint_url"] = endpoint if "://" in str(endpoint) else f"https://{endpoint}"
-    return options
-
-
-# Fonction d'extraction des champs d'un gabarit de chemin
-def template_fields(path_template: str) -> List[str]:
-    """Return the field names of a fragment path template, in order.
-
-    Examples:
-        >>> template_fields("project/state/{edition}/{entity}.json")
-        ['edition', 'entity']
-    """
-    return [name for _, name, _, _ in string.Formatter().parse(path_template) if name]
-
-
-# Libellé de fragment : valeurs des champs du gabarit
-class _ShardLabel:
-    """Picklable ``unit -> fragment label`` function (values of the template fields)."""
-
-    def __init__(self, fields: List[str], separator: str) -> None:
-        self.fields = list(fields)
-        self.separator = separator
-
-    def __call__(self, unit: Unit) -> str:
-        if not self.fields:
-            return unit.key
-        return self.separator.join(str(unit.get(name)) for name in self.fields)
-
-
-# Registre de fraîcheur
-class FreshnessRegistryDataset(AbstractDataset[FreshnessRegistry, FreshnessRegistry]):
-    """Dataset whose data is the freshness registry of one step.
-
-    The registry is split into JSON fragments (``path_template`` formatted with
-    the dimensions of each unit) and loaded lazily; two pods working on
-    disjoint fragments never lose each other's entries.
-
-    Args:
-        path_template: Fragment path template, relative to ``bucket`` (or a
-            local path without bucket), e.g.
-            ``"project/state/indicators/{edition}.json"``.
-        step: Step name recorded in each fragment (``"indicators"``…).
-        bucket: S3 bucket; ``None`` for local storage.
-        credentials: ``s3`` entry of ``credentials.yml``; empty values rely on
-            the environment of the S3 client.
-        shard_separator: Separator of the field values in the fragment label.
-        metadata: Free metadata, ignored by Kedro.
-
-    Examples:
-        >>> dataset = FreshnessRegistryDataset(
-        ...     path_template="state/{vintage}.json", step="network")
-        >>> registry = dataset.load()
-        >>> registry.path_of(Unit.of(vintage="E2017")), registry.shard_of(Unit.of(vintage="E2017"))
-        ('state/E2017.json', 'E2017')
-    """
-
-    def __init__(
-        self,
-        *,
-        path_template: str,
-        step: str,
-        bucket: Optional[str] = None,
-        credentials: Optional[Mapping[str, Any]] = None,
-        shard_separator: str = "/",
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> None:
-        self._path_template = str(path_template)
-        self._step = step
-        self._bucket = bucket
-        self._storage_options = s3_storage_options(credentials)
-        self._shard_separator = shard_separator
-        self.metadata = metadata
-
-    # Chargement : registre paresseux (aucun fragment lu)
-    def load(self) -> FreshnessRegistry:
-        """Return a fresh registry; fragments are read on first access.
-
-        Returns:
-            The registry.
-        """
-        return FreshnessRegistry(
-            self._path_template,
-            self._bucket,
-            self._step,
-            shard_of=_ShardLabel(template_fields(self._path_template), self._shard_separator),
-            storage_options=self._storage_options,
-        )
-
-    # Sauvegarde : fragments modifiés seulement
-    def save(self, data: FreshnessRegistry) -> None:
-        """Write the fragments of the registry modified since its last save.
-
-        Args:
-            data: The registry returned by the node.
-
-        Raises:
-            DatasetError: If ``data`` is not a registry of this dataset.
-        """
-        if not isinstance(data, FreshnessRegistry):
-            raise DatasetError(
-                f"FreshnessRegistryDataset '{self._step}' expects a FreshnessRegistry, "
-                f"got {type(data).__name__}"
-            )
-        if (data.path_template, data.bucket) != (self._path_template, self._bucket):
-            raise DatasetError(
-                f"Registry '{data.path_template}' returned for the dataset of "
-                f"'{self._path_template}'"
-            )
-        data.save()
-
-    # Description du dataset (sans identifiants)
-    def _describe(self) -> Dict[str, Any]:
-        """Describe the dataset (template and bucket, never the credentials)."""
-        return {"path_template": self._path_template, "bucket": self._bucket, "step": self._step}
-
-
 # Catalogue de restitution
 class ServingCatalogDataset(AbstractDataset[ServingCatalog, ServingCatalog]):
     """Dataset whose data is the handle on the DuckLake ``serving`` catalog.
@@ -351,6 +253,15 @@ class ServingCatalogDataset(AbstractDataset[ServingCatalog, ServingCatalog]):
         self._pg, self._s3 = _ducklake_credentials(credentials)
         self._factory = connector_factory_for(credentials)
         self.metadata = metadata
+
+    # Désignation comparée aux attendus du projet
+    def designation(self) -> ExpectedServing:
+        """Return what the dataset designates, for the checks of the catalog.
+
+        Returns:
+            The serving location and its source catalogs.
+        """
+        return ExpectedServing(self._location, dict(self._sources))
 
     # Chargement : poignée sans connexion
     def load(self) -> ServingCatalog:
@@ -525,62 +436,3 @@ class DuckLakeCatalogsDataset(AbstractDataset[DuckLakeCatalogs, None]):
     def _describe(self) -> Dict[str, Any]:
         """Describe the dataset (connector kind only, never the credentials)."""
         return {"connector": type(self._factory).__name__}
-
-
-# Dataset d'une fabrique de client d'API
-class ClientFactoryDataset(AbstractDataset[ClientFactory, None]):
-    """Read-only dataset handing out the factory of one API client.
-
-    Args:
-        factory: Provider alias known to :class:`statflows.ClientFactory`
-            (``"oecd"``…) or dotted path of the client class (a network-free
-            class in an isolated test environment).
-        options: Public keyword arguments of the client.
-        credentials: Secret keyword arguments (an API key entry of
-            ``credentials.yml``); empty values are dropped, the client then
-            applying its own default.
-        metadata: Free metadata, ignored by Kedro.
-
-    Examples:
-        >>> dataset = ClientFactoryDataset(factory="collections.OrderedDict",
-        ...     options={"a": 1}, credentials={"key": ""})
-        >>> dataset.load()()
-        OrderedDict({'a': 1})
-    """
-
-    def __init__(
-        self,
-        *,
-        factory: str,
-        options: Optional[Mapping[str, Any]] = None,
-        credentials: Optional[Mapping[str, Any]] = None,
-        metadata: Optional[Dict[str, Any]] = None,
-    ) -> None:
-        self._path = str(factory)
-        # Valeurs secrètes vides (variable d'environnement absente) écartées
-        self._secrets = {key: value for key, value in (credentials or {}).items() if value not in ("", None)}
-        self._options = dict(options or {})
-        self._public = sorted(self._options)
-        self.metadata = metadata
-
-    def load(self) -> ClientFactory:
-        """Return the client factory (no client built here).
-
-        Raises:
-            TypeError: If the client does not accept an option or a credential.
-            ValueError: If an option is not a valid enum value of the client.
-        """
-        # Secrets passés en credentials : masqués par le repr de la fabrique
-        return ClientFactory(self._path, options=self._options, credentials=self._secrets)
-
-    def save(self, data: Any) -> None:
-        """Refuse any write: the factory is an input only.
-
-        Raises:
-            DatasetError: Always.
-        """
-        raise DatasetError("ClientFactoryDataset is read-only")
-
-    def _describe(self) -> Dict[str, Any]:
-        """Describe the dataset (class path and public option names, never secrets)."""
-        return {"factory": self._path, "options": self._public}

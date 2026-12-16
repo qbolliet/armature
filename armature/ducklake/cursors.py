@@ -4,7 +4,7 @@ A **cursor** is the watermark of one step on one upstream DuckLake table: the
 snapshot up to which the step has taken the changes of ``(catalog, schema)``
 into account. It belongs to the consumer, so a skipped or failed run loses
 nothing: the next read covers every snapshot since
-(``statflows.storage.ducklake.tables.changes_since``).
+(``dt_ducklake_manager.tables.changes_since``).
 
 Cursors are stored in a :class:`~armature.freshness.FreshnessRegistry`
 (atomic JSON fragments, one per step: ``project/state/cursors/{step}.json``), one
@@ -37,12 +37,13 @@ Fallbacks (``CursorRead.fallback``), all meaning "every unit is touched":
 # Importation des modules
 from __future__ import annotations
 # Modules de base
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import datetime
 import logging
 from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Sequence, Tuple
 
 # Modules du package
+from armature.extras import requires_extra
 from armature.freshness import (
     FreshnessRegistry,
     RegistryEntry,
@@ -50,6 +51,7 @@ from armature.freshness import (
     fingerprint,
     utc_now,
 )
+from armature.freshness.cursors import cursor_unit, invalidate_cursors
 
 # Initialisation du logger
 logger = logging.getLogger(__name__)
@@ -60,13 +62,11 @@ FACT_TABLE = "fact_table"
 FALLBACK_ABSENT = "absent"
 FALLBACK_FINGERPRINT = "fingerprint"
 FALLBACK_UNAVAILABLE = "unavailable"
-# Empreinte enregistrée par une invalidation (jamais égale à une empreinte calculée)
-INVALIDATED = "invalidated"
 
 
 # Fonction de lecture du snapshot courant d'un catalogue
 def current_snapshot(conn: Any, catalog_alias: str) -> Optional[int]:
-    """Return the latest snapshot of an attached catalog (statflows wrapper).
+    """Return the latest snapshot of an attached catalog.
 
     Args:
         conn: Open DuckLake connection.
@@ -75,7 +75,8 @@ def current_snapshot(conn: Any, catalog_alias: str) -> Optional[int]:
     Returns:
         The snapshot id, ``None`` when the catalog has none.
     """
-    from statflows.storage.ducklake.tables import current_snapshot as _current
+    with requires_extra("ducklake"):
+        from dt_ducklake_manager.tables import current_snapshot as _current
 
     return _current(conn, catalog_alias)
 
@@ -229,7 +230,7 @@ class StepCursors:
     # Unité d'un curseur
     def unit(self, catalog: str, schema: str) -> Unit:
         """Return the unit of the cursor of ``(catalog, schema)``."""
-        return Unit.of(step=self.step, catalog=catalog, schema=schema)
+        return cursor_unit(self.step, catalog, schema)
 
     # Entrée d'un curseur
     def entry(self, catalog: str, schema: str) -> Optional[RegistryEntry]:
@@ -270,7 +271,8 @@ class StepCursors:
         Returns:
             The read; ``fallback`` is set when the changes cannot be known.
         """
-        from statflows.storage.ducklake.tables import changes_since
+        with requires_extra("ducklake"):
+            from dt_ducklake_manager.tables import changes_since
 
         entry = self.entry(catalog, schema)
         since = self.snapshot(catalog, schema)
@@ -340,16 +342,7 @@ class StepCursors:
         Returns:
             The cursors invalidated (in memory until :meth:`save`).
         """
-        wanted = set(schemas) if schemas is not None else None
-        invalidated: List[Unit] = []
-        for entry in list(self.registry.iter_entries()):
-            if entry.unit.get("step") != self.step:
-                continue
-            if wanted is not None and entry.unit.get("schema") not in wanted:
-                continue
-            self.registry.upsert(replace(entry, extra={**entry.extra, "fingerprint": INVALIDATED}))
-            invalidated.append(entry.unit)
-        return sorted(invalidated)
+        return invalidate_cursors(self.registry, self.step, schemas)
 
     # Écriture des curseurs
     def save(self) -> List[str]:

@@ -1,6 +1,7 @@
 # Catalogue de l'environnement de base. Les emplacements répètent ceux des paramètres
 # (`LOCATION`, `REGISTRY`) : `kedro {{ kedro_namespace }} config-check` vérifie l'accord.
 # Un environnement qui redéclare une entrée la remplace entièrement (fusion destructive).
+{%- if ducklake %}
 
 # Fabrique des poignées écrites par les nœuds (tables, catalogue de service)
 ducklake.catalogs:
@@ -11,7 +12,7 @@ ducklake.catalogs:
 series.observations:
   type: armature.kedro.datasets.DuckLakeTableDataset
   credentials: ducklake
-  location: {dbname: {{ db_prefix }}_series, catalog_alias: series, schema: {{ 'SERIES' if use_statflows_downloads else 'observations' }}, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/series/}
+  location: {dbname: {{ db_prefix }}_series, catalog_alias: series, schema: {{ 'SERIES' if downloads else 'observations' }}, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/series/}
 
 # Prévisions, toutes origines conservées
 forecasts.table:
@@ -25,33 +26,59 @@ serving.tables:
   credentials: ducklake
   location: {dbname: {{ db_prefix }}_serving, catalog_alias: serving, schema: published, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/serving/}
   sources:
-    series: {dbname: {{ db_prefix }}_series, catalog_alias: series, schema: {{ 'SERIES' if use_statflows_downloads else 'observations' }}, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/series/}
+    series: {dbname: {{ db_prefix }}_series, catalog_alias: series, schema: {{ 'SERIES' if downloads else 'observations' }}, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/series/}
     forecasts: {dbname: {{ db_prefix }}_forecasts, catalog_alias: forecasts, schema: forecasts, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/forecasts/}
+{%- else %}
+
+# Fabrique des tables écrites par les nœuds (fichiers Parquet)
+files.tables:
+  type: {{ package_name }}.files.FileTablesDataset
+  credentials: s3
+
+# Observations des séries, un fichier par série (`folder` et non `path`, que Kedro rendrait
+# absolu : ce ne serait plus un préfixe du bucket)
+series.observations:
+  type: {{ package_name }}.files.ParquetTableDataset
+  credentials: s3
+  bucket: {{ s3_bucket }}
+  folder: {{ resource_prefix }}/datasets/series
+  partition: [series]
+
+# Prévisions, toutes origines conservées : un fichier par série et par origine
+forecasts.table:
+  type: {{ package_name }}.files.ParquetTableDataset
+  credentials: s3
+  bucket: {{ s3_bucket }}
+  folder: {{ resource_prefix }}/datasets/forecasts
+  partition: [SERIES, ORIGIN]
+{%- endif %}
 
 # Registres de fraîcheur, un fragment JSON par série
-{%- if not use_statflows_downloads %}
+{%- if not downloads %}
 state.series:
-  type: armature.kedro.datasets.FreshnessRegistryDataset
+  type: armature.kedro.registry_dataset.FreshnessRegistryDataset
   path_template: "{{ resource_prefix }}/state/series/{series}.json"
   step: series
   bucket: {{ s3_bucket }}
   credentials: s3
 {%- endif %}
 state.forecasts:
-  type: armature.kedro.datasets.FreshnessRegistryDataset
+  type: armature.kedro.registry_dataset.FreshnessRegistryDataset
   path_template: "{{ resource_prefix }}/state/forecasts/{series}.json"
   step: forecasts
   bucket: {{ s3_bucket }}
   credentials: s3
+{%- if ducklake %}
 
 # Curseurs des étapes aval : la maintenance n'expire jamais un instantané encore à lire
 state.cursors:
-  type: armature.kedro.datasets.FreshnessRegistryDataset
+  type: armature.kedro.registry_dataset.FreshnessRegistryDataset
   path_template: "{{ resource_prefix }}/state/cursors/{step}.json"
   step: cursors
   bucket: {{ s3_bucket }}
   credentials: s3
-{%- if use_statflows_downloads %}
+{%- endif %}
+{%- if downloads %}
 
 # Client statflows du fournisseur (construit dans le nœud, jamais au chargement)
 clients.series:

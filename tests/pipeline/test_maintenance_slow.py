@@ -24,7 +24,7 @@ from armature.kedro.pipelines.maintenance import maintain_ducklake
 from armature.tracking.sections import SectionsRegistry
 from conftest import file_connector_factory
 
-pytestmark = pytest.mark.slow
+pytestmark = [pytest.mark.slow, pytest.mark.ducklake]
 
 N_UPSERTS = 200
 ALIAS = "maint"
@@ -73,7 +73,6 @@ def _parquet_files(directory: Path) -> int:
 @pytest.fixture(scope="module")
 def populated(tmp_path_factory):
     """Catalogue fichier avec 200 petits upserts (un snapshot et un fichier chacun, inlining désactivé)."""
-    pytest.importorskip("dt_ducklake_manager")
     root = tmp_path_factory.mktemp("maintenance")
     catalogs = DuckLakeCatalogs({}, {}, file_connector_factory(root))
     table = catalogs.table(LOCATION)

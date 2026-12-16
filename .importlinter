@@ -26,3 +26,74 @@ forbidden_modules =
     tradestat
     trade_analysis
     kedro_pipeline
+
+# Le cœur reste utilisable sans DuckLake ni statflows : ses modules n'importent, même
+# paresseusement, ni les modules des extras `ducklake` et `downloads`, ni les paquets que
+# ces extras installent. Les modules du cœur sont listés un à un (`as_packages = False`),
+# car un même paquet mêle les deux (`armature.steps`, `armature.kedro`) ; un module ajouté
+# à `armature` doit l'être ici aussi, ou dans la liste interdite : `tests/test_extras.py`
+# compare ces listes aux fichiers du paquet. Un seul nom échappe au contrat, parce qu'il
+# est résolu à l'exécution : `armature.steps.run_maintenance`, gardé à son chemin
+# historique.
+[importlinter:contract:core-without-extras]
+name = le cœur n'importe ni DuckLake ni statflows
+type = forbidden
+as_packages = False
+source_modules =
+    armature
+    armature.cli
+    armature.deploy
+    armature.deploy.chart
+    armature.deploy.config
+    armature.deploy.preflight
+    armature.deploy.render
+    armature.docs_site
+    armature.docs_site.*
+    armature.extras
+    armature.freshness
+    armature.freshness.cursors
+    armature.freshness.decision
+    armature.freshness.fingerprint
+    armature.freshness.force
+    armature.freshness.registry
+    armature.freshness.storage
+    armature.kedro
+    armature.kedro.cli
+    armature.kedro.config
+    armature.kedro.config_check
+    armature.kedro.docs_config
+    armature.kedro.hooks
+    armature.kedro.invalidation
+    armature.kedro.mlflow_datasets
+    armature.kedro.mlflow_hook
+    armature.kedro.nodes
+    armature.kedro.pipelines
+    armature.kedro.registry_dataset
+    armature.kedro.settings
+    armature.methodology
+    armature.parallel
+    armature.runtime
+    armature.steps
+    armature.steps.result
+    armature.tracking
+    armature.tracking.base
+    armature.tracking.mlflow
+    armature.tracking.publish
+    armature.tracking.report
+    armature.tracking.sections
+forbidden_modules =
+    armature.ducklake
+    armature.ducklake.*
+    armature.serving
+    armature.serving.*
+    armature.steps.downloads
+    armature.steps.maintenance
+    armature.steps.serving
+    armature.kedro.client_dataset
+    armature.kedro.datasets
+    armature.kedro.pipelines.maintenance
+    dt_ducklake_manager
+    duckdb
+    psycopg2
+    pytz
+    statflows

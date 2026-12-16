@@ -3,10 +3,17 @@ name = "{{ project_name }}"
 version = "0.1.0"
 description = "Backend Kedro de {{ project_name }}, construit sur armature"
 readme = "README.md"
-requires-python = ">={{ python_version }},<3.15"
+requires-python = ">={{ python_version }},<3.14"
 # Socle : extra `mlflow` requis (les réglages posent le hook MLflow gardé), `reports` pour
 # les figures des rapports HTML
-dependencies = ["armature[mlflow,reports]"]
+{%- if downloads %}, `ducklake` pour les tables et la publication de service,
+# `downloads` pour le téléchargement des séries
+dependencies = ["armature[mlflow,reports,ducklake,downloads]"]
+{%- elif ducklake %}, `ducklake` pour les tables et la publication de service
+dependencies = ["armature[mlflow,reports,ducklake]"]
+{%- else %} ; pyarrow lit et écrit les tables Parquet
+dependencies = ["armature[mlflow,reports]", "pyarrow>=21"]
+{%- endif %}
 
 [project.optional-dependencies]
 # Site de documentation (`armature docs build` : mkdocs, plugin armature, kedro-viz)
@@ -28,9 +35,12 @@ project_name = "{{ project_name }}"
 kedro_init_version = "1.6.0"
 source_dir = "."
 
+{%- if downloads %}
+
 [tool.uv]
 # dt-ducklake-manager, dépendance git de statflows, épinglée par la source ci-dessous
 override-dependencies = ["dt-ducklake-manager"]
+{%- endif %}
 
 [tool.uv.sources]
 {%- if armature_path %}
@@ -39,8 +49,12 @@ armature = { path = "{{ armature_path }}", editable = true }
 {%- else %}
 armature = { git = "{{ armature_repository }}", tag = "v{{ armature_version }}" }
 {%- endif %}
+{%- if downloads %}
 statflows = { git = "https://github.com/qbolliet/statflows", tag = "v0.4.1" }
-dt-ducklake-manager = { git = "https://github.com/qbolliet/dt-ducklake-manager", tag = "v0.6.1" }
+{%- endif %}
+{%- if ducklake %}
+dt-ducklake-manager = { git = "https://github.com/qbolliet/dt-ducklake-manager", tag = "v0.7.1" }
+{%- endif %}
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "{{ package_name }}"]

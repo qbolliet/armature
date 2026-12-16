@@ -8,15 +8,11 @@ backend et site de documentation. Les noms sont à remplacer par ceux du projet.
 
 ```toml
 [project]
-dependencies = ["armature[mlflow]"]
-
-[tool.uv]
-override-dependencies = ["dt-ducklake-manager"]
+dependencies = ["armature[mlflow,ducklake]"]
 
 [tool.uv.sources]
-armature = { git = "https://github.com/qbolliet/armature", tag = "v0.1.0" }
-statflows = { git = "https://github.com/qbolliet/statflows", tag = "v0.4.1" }
-dt-ducklake-manager = { git = "https://github.com/qbolliet/dt-ducklake-manager", tag = "v0.6.1" }
+armature = { git = "https://github.com/qbolliet/armature", tag = "v0.3.0" }
+dt-ducklake-manager = { git = "https://github.com/qbolliet/dt-ducklake-manager", tag = "v0.7.1" }
 
 [tool.kedro]
 package_name = "example"
@@ -24,8 +20,10 @@ project_name = "example"
 kedro_init_version = "1.6.0"
 ```
 
-L'extra `mlflow` est nécessaire : les réglages posent le hook MLflow gardé. Ajoutez `reports`
-pour les figures des rapports HTML et `docs` pour le site.
+L'extra `mlflow` est nécessaire : les réglages posent le hook MLflow gardé. `ducklake` sert aux
+tables DuckLake, à la publication de service et à la maintenance, employées dans ce guide ; un
+projet qui s'en passe le retire ([Choisir ses briques](choose-bricks.md)). Ajoutez `downloads` pour
+les téléchargements statflows, `reports` pour les figures des rapports HTML et `docs` pour le site.
 
 ## 2. Réglages (`example/settings.py`)
 

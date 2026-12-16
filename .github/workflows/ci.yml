@@ -2,7 +2,7 @@ name: ci
 
 # Tests du dépôt : suite complète (projet jouet et maintenance DuckLake compris), contrats
 # d'import et copies du socle dans le chart d'exemple, par le workflow réutilisable que
-# les projets appellent ; import du cœur du paquet sans aucun extra.
+# les projets appellent ; imports et tests du cœur du paquet sans aucun extra.
 on:
   push:
     branches-ignore: [main]
@@ -27,8 +27,10 @@ jobs:
       chart-sync: helm/tests/example
     secrets: inherit
 
-  # Cœur importable sans extras : MLflow, rapports et documentation restent facultatifs
-  bare-imports:
+  # Cœur utilisable sans extra : DuckLake, téléchargements, MLflow, rapports et
+  # documentation restent facultatifs
+  core:
+    name: Cœur sans extra
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -37,10 +39,10 @@ jobs:
         with:
           python-version: "3.13"
 
-      # Dépendances de base seules, résolues par uv.lock (sources git de statflows et de
-      # dt-ducklake-manager comprises) : ni extra, ni groupe de développement
-      - name: Installation sans extras
-        run: uv sync --frozen --no-dev
+      # Dépendances de base seules, résolues par uv.lock : ni extra, ni outil de
+      # développement, dont les dépendances masqueraient un paquet oublié
+      - name: Installation sans extra
+        run: uv sync --frozen --no-default-groups
 
       - name: Import du cœur
         env:
@@ -48,23 +50,39 @@ jobs:
         run: |
           uv run --no-sync python - <<'PY'
           import importlib
+          import importlib.util
 
-          # Modules utilisables sans extra : accès DuckLake, fraîcheur, service, étapes,
-          # suivi (MLflow chargé à la demande), verrou, parallélisme, rendu Argo, console
+          # Paquets des extras absents : sans quoi ce job ne prouverait rien
+          optional = ("duckdb", "dt_ducklake_manager", "psycopg2", "statflows")
+          present = [name for name in optional if importlib.util.find_spec(name)]
+          if present:
+              raise SystemExit(f"paquets d'extras installés par le cœur : {present}")
+
+          # Fraîcheur, étapes, suivi (MLflow chargé à la demande), verrou, parallélisme,
+          # rendu Argo, consoles, nœuds et commandes Kedro
           for name in (
               "armature",
-              "armature.ducklake",
               "armature.freshness",
-              "armature.serving",
               "armature.steps",
-              "armature.steps.downloads",
-              "armature.steps.serving",
               "armature.tracking",
               "armature.methodology",
               "armature.parallel",
               "armature.deploy",
               "armature.cli",
+              "armature.kedro",
+              "armature.kedro.cli",
+              "armature.kedro.config_check",
+              "armature.kedro.invalidation",
+              "armature.kedro.nodes",
+              "armature.kedro.registry_dataset",
           ):
               importlib.import_module(name)
           print("imports OK")
           PY
+
+      # Groupe `dev` seul : `dev-ducklake` installerait DuckDB
+      - name: Installation des outils de test
+        run: uv sync --frozen --no-default-groups --group dev
+
+      - name: Tests du cœur
+        run: uv run --no-sync pytest -m "not ducklake and not downloads and not template"

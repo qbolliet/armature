@@ -12,8 +12,8 @@ credentials are then checked before any connection, with an explicit message
 (``"PGHOST is not set: …"``), so that a catalog can be instantiated without
 secrets.
 
-``dt_ducklake_manager`` and ``statflows`` are imported lazily, so this module
-stays importable without them (only the DuckLake write path requires them).
+``dt_ducklake_manager`` (extra ``ducklake``) is imported lazily, so this module
+stays importable without it (only the operations on a table require it).
 """
 # Importation des modules
 # Modules de base
@@ -27,29 +27,11 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, Mapping, Optio
 # Modules du package
 from armature.ducklake.connector import BorrowedReader, CheckedConnectorFactory, ConnectionReader
 from armature.ducklake.location import DuckLakeLocation
+from armature.extras import requires_extra
+from armature.runtime import workflow_run_id
 
 # Initialisation du logger
 logger = logging.getLogger(__name__)
-
-
-# Fonction de lecture de l'identifiant d'exécution Argo
-def workflow_run_id(environ: Optional[Mapping[str, str]] = None) -> Optional[str]:
-    """Return the Argo workflow id recorded on the DuckLake snapshots.
-
-    Args:
-        environ: Environment mapping; ``os.environ`` when ``None``.
-
-    Returns:
-        ``WORKFLOW_ID`` when defined and not empty, else ``None`` (local run:
-        the write stays valid, without run identifier).
-
-    Examples:
-        >>> workflow_run_id({"WORKFLOW_ID": "wf-1"}), workflow_run_id({})
-        ('wf-1', None)
-    """
-    # Environnement par défaut : celui du processus
-    env = os.environ if environ is None else environ
-    return env.get("WORKFLOW_ID") or None
 
 
 # Poignée d'écriture d'une table de faits DuckLake
@@ -58,7 +40,7 @@ class DuckLakeTable:
 
     Single entry point of the computation steps into ``dt-ducklake-manager``:
     the first write creates the schema (``DuckLakeTablesBuilder``, through
-    ``statflows.write_dataframe``), the next ones upsert by primary key
+    ``dt_ducklake_manager.tables.write_dataframe``), the next ones upsert by primary key
     (``DatabaseUpdater.update_database``). The schema evolves through the
     library only, never through hand-written ``ALTER TABLE`` statements:
 
@@ -76,8 +58,8 @@ class DuckLakeTable:
     message, recorded on the DuckLake snapshot, and leaves the compaction to
     the planned maintenance pass by default.
 
-    ``dt_ducklake_manager`` and ``statflows`` are imported lazily, so that this
-    module stays importable without them.
+    ``dt_ducklake_manager`` is imported lazily, so that this module stays
+    importable without it.
 
     Two modes:
 
@@ -291,7 +273,8 @@ class DuckLakeTable:
         Raises:
             MissingCredentialsError: If a lazy handle lacks a credential.
         """
-        from statflows.storage.ducklake.tables import fact_table_exists
+        with requires_extra("ducklake"):
+            from dt_ducklake_manager.tables import fact_table_exists
 
         with self._session(conn) as session:
             return fact_table_exists(session, self.catalog_alias, self.schema)
@@ -343,7 +326,7 @@ class DuckLakeTable:
             The added columns, in frame order (empty when none).
 
         Raises:
-            ImportError: If ``dt-ducklake-manager`` is not installed.
+            ImportError: If the ``ducklake`` extra is not installed.
             MissingCredentialsError: If a lazy handle lacks a credential.
         """
         import narwhals as nw
@@ -366,7 +349,8 @@ class DuckLakeTable:
     # Gestionnaire de mise à jour de la bibliothèque
     def _updater(self, conn: Any) -> Any:
         """Build the ``DatabaseUpdater`` of the schema."""
-        from dt_ducklake_manager import DatabaseUpdater
+        with requires_extra("ducklake"):
+            from dt_ducklake_manager import DatabaseUpdater
 
         return DatabaseUpdater(
             connection=conn,
@@ -386,7 +370,8 @@ class DuckLakeTable:
         commit_message: Optional[str],
     ) -> None:
         """Create the schema from a first frame (metadata, dimensions, fact table)."""
-        from statflows.storage.ducklake.tables import write_dataframe
+        with requires_extra("ducklake"):
+            from dt_ducklake_manager.tables import write_dataframe
 
         write_dataframe(
             conn,
@@ -448,7 +433,7 @@ class DuckLakeTable:
             it was updated.
 
         Raises:
-            ImportError: If ``dt-ducklake-manager`` is not installed.
+            ImportError: If the ``ducklake`` extra is not installed.
             ValueError: If ``df`` carries an unknown column while
                 ``allow_new_columns`` is false, or if the library reports a
                 failed update.
@@ -524,12 +509,13 @@ class DuckLakeTable:
             ``True`` when the schema was created by this call.
 
         Raises:
-            ImportError: If ``dt-ducklake-manager`` is not installed.
+            ImportError: If the ``ducklake`` extra is not installed.
             RuntimeError: If the deletion or an upsert fails (after rollback).
             ValueError: If a frame carries an unknown column while
                 ``allow_new_columns`` is false (after rollback).
         """
-        from dt_ducklake_manager.operations.deleter import DatabaseDeleter
+        with requires_extra("ducklake"):
+            from dt_ducklake_manager.operations.deleter import DatabaseDeleter
 
         with self._session(conn) as conn:
             # Lots non vides, parcourus paresseusement : un appelant qui produit ses
@@ -634,7 +620,7 @@ class DuckLakeTable:
             The ``OperationReport`` of the library.
 
         Raises:
-            ImportError: If ``dt-ducklake-manager`` is not installed.
+            ImportError: If the ``ducklake`` extra is not installed.
             ValueError: If a key is missing or null, if ``df`` is not unique on
                 the keys, or if a column exists while ``overwrite`` is false.
         """
@@ -715,7 +701,7 @@ def compute_write_options(
         environ: Environment mapping; ``os.environ`` when ``None``.
 
     Returns:
-        Keyword arguments for ``statflows.write_dataframe``: ``update_options``
+        Keyword arguments for ``dt_ducklake_manager.tables.write_dataframe``: ``update_options``
         (``allow_new_columns=True``, ``compact_after_update=False``), ``run_id``
         (``WORKFLOW_ID`` when defined, else ``None``) and ``commit_message``.
 
@@ -731,7 +717,7 @@ def compute_write_options(
     return {
         "update_options": {"allow_new_columns": True, "compact_after_update": False},
         # Hors Argo, la variable est absente : l'écriture reste valide, sans run_id
-        "run_id": env.get("WORKFLOW_ID") or None,
+        "run_id": workflow_run_id(env),
         "commit_message": commit_message,
     }
 
@@ -793,5 +779,5 @@ def download_buffering_options(
         # Les téléchargements n'ajoutent jamais de colonne (allow_new_columns absent)
         "update_options": {"compact_after_update": bool(config.get("COMPACT_AFTER_UPDATE", False))},
         "ducklake_options": config.get("DUCKLAKE_OPTIONS"),
-        "run_id": env.get("WORKFLOW_ID") or None,
+        "run_id": workflow_run_id(env),
     }

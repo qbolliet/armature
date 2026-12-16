@@ -6,6 +6,10 @@ normalisées ; un tableau de bord a besoin de tables larges, libellées et prêt
 l'affichage. Une étape générique les dérive par des requêtes SQL et les publie
 **atomiquement**.
 
+!!! note "Extra `ducklake`"
+    La publication de service requiert DuckLake : voir
+    [Choisir ses briques](../guides/choose-bricks.md).
+
 ## Pourquoi un catalogue dédié
 
 - Les tables de service sont jetables et reconstruites : elles ne polluent pas les

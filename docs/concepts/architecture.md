@@ -38,6 +38,9 @@ flowchart TB
   périmètre du forçage, attentes du catalogue, étapes invalidables, planificateurs de
   requêtes, fragments SQL de service) lui est **passé en argument** ou déclaré dans la
   configuration. La règle est vérifiée par import-linter dans la CI.
+- Le **cœur** d'`armature` n'importe ni DuckLake ni statflows, qui sont des extras
+  ([choisir ses briques](../guides/choose-bricks.md)) : un second contrat import-linter et un job
+  de CI sans aucun extra le garantissent.
 - Un paquet de méthodologie n'importe ni Kedro, ni MLflow, ni `armature` : il journalise ses
   métriques à travers un protocole structurel (`RunTracker`) que les traqueurs d'`armature`
   satisfont.

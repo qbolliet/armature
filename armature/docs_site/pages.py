@@ -142,7 +142,8 @@ def describe_dataset(entry: Mapping[str, Any]) -> Tuple[str, str]:
 
     Returns:
         The last component of the type, and a readable location: DuckLake
-        catalog, schema and table; registry path; file path; client factory.
+        catalog, schema and table; registry path; file path or folder; client
+        factory.
 
     Examples:
         >>> describe_dataset({"type": "armature.kedro.datasets.DuckLakeTableDataset",
@@ -159,7 +160,7 @@ def describe_dataset(entry: Mapping[str, Any]) -> Tuple[str, str]:
         if location.get("data_path"):
             where += f" ({location['data_path']})"
         return kind, where
-    for key in ("path_template", "filepath", "path", "factory"):
+    for key in ("path_template", "filepath", "path", "folder", "factory"):
         if entry.get(key):
             return kind, str(entry[key])
     return kind, ""

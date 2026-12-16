@@ -41,17 +41,28 @@ argo:
 serviceAccount:
   create: true
   name: {{ resource_prefix }}-workflow
+{%- if not ducklake %}
+# Tables en fichiers : ni Secret PostgreSQL, ni contrôle de la base au pré-vol
+ducklake:
+  enabled: false
+{%- endif %}
 # Secrets fournis par la plateforme (jamais créés à partir d'une valeur versionnée)
+{%- if ducklake %}
 postgres:
   existingSecret: {{ resource_prefix }}-postgres-credentials
+{%- endif %}
 mlflow:
   existingSecret: {{ resource_prefix }}-mlflow-credentials
 extraSecretEnvFrom:
   - {{ resource_prefix }}-s3-credentials
-{%- if use_statflows_downloads %}
+{%- if downloads %}
   - {{ resource_prefix }}-api-credentials
 {%- endif %}
-# Contrôle de pré-vol (hook PreSync d'ArgoCD, `helm test`) : variables, MLflow, PostgreSQL, S3
+# Variables des pods. Le client S3 des registres exige `AWS_SESSION_TOKEN`, vide pour des clés
+# permanentes ; ligne à retirer si le Secret S3 fournit un jeton (`env` l'emporte sur lui)
+env:
+  AWS_SESSION_TOKEN: ""
+# Contrôle de pré-vol (hook PreSync d'ArgoCD, `helm test`) : variables, MLflow{{ ', PostgreSQL' if ducklake }}, S3
 preflight:
   enabled: true
   s3Path: "s3://{{ s3_bucket }}/{{ resource_prefix }}/"

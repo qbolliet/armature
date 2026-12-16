@@ -4,8 +4,8 @@
 FROM ghcr.io/astral-sh/uv:0.11 AS uv
 
 FROM python:3.13-slim AS builder
-# git : dépendances git (statflows, dt-ducklake-manager) ; libpq-dev et build-essential :
-# compilation de psycopg2
+# git : dépendances git (armature, dt-ducklake-manager) ; libpq-dev et
+# build-essential : compilation de psycopg2
 RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates build-essential libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=uv /uv /bin/uv

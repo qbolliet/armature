@@ -8,7 +8,7 @@ des bibliothèques citées n'entre dans `armature`.
 
 ## Séries : planificateur statflows
 
-Le projet est généré avec `use_statflows_downloads: true`. Le planificateur
+Le projet est généré avec `storage: ducklake` et `downloads: true`. Le planificateur
 (`<paquet>/steps/downloads.py`) passe d'une liste de requêtes déclarées à des requêtes
 construites par fournisseur :
 

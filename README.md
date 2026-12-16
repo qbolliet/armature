@@ -10,8 +10,8 @@ once in production, so that a project keeps only its own steps, pipelines and co
 
 - **recompute only what changed**: freshness registries per unit of work, methodological
   fingerprints, DuckLake snapshot cursors, one-off forcing, methodology lock;
-- **store and publish**: transactional DuckLake upserts, a serving catalog published in a
-  single transaction for BI tools;
+- **store and publish** (optional): transactional DuckLake upserts, a serving catalog
+  published in a single transaction for BI tools;
 - **track without ever blocking**: MLflow runs per node and per unit, run reports with
   declarative checks and a health verdict;
 - **schedule**: Argo Workflows DAG rendered from Kedro node tags, free cron entry points, a
@@ -40,36 +40,35 @@ armature is distributed through git tags. In the `pyproject.toml` of a uv-manage
 
 ```toml
 [project]
-dependencies = ["armature[mlflow]"]
-
-[tool.uv]
-override-dependencies = ["dt-ducklake-manager"]
+dependencies = ["armature[mlflow,ducklake]"]
 
 [tool.uv.sources]
-armature = { git = "https://github.com/qbolliet/armature", tag = "v0.1.0" }
-statflows = { git = "https://github.com/qbolliet/statflows", tag = "v0.4.1" }
-dt-ducklake-manager = { git = "https://github.com/qbolliet/dt-ducklake-manager", tag = "v0.6.1" }
+armature = { git = "https://github.com/qbolliet/armature", tag = "v0.3.0" }
+dt-ducklake-manager = { git = "https://github.com/qbolliet/dt-ducklake-manager", tag = "v0.7.1" }
 ```
 
-uv only reads git sources from the root project, hence the repeated `statflows` and
-`dt-ducklake-manager` sources.
+uv only reads git sources from the root project, hence the repeated `dt-ducklake-manager`
+source. A project that keeps its data in files drops it, along with the `ducklake` extra.
 
 | Extra | Contents | Needed for |
 |---|---|---|
+| `ducklake` | dt-ducklake-manager, duckdb, psycopg2, pytz | DuckLake tables and cursors, serving catalog, maintenance |
+| `downloads` | statflows (includes `ducklake`) | incremental downloads into DuckLake tables |
 | `mlflow` | kedro-mlflow, kedro-datasets, mlflow, psutil | **any Kedro project**: `armature.kedro.settings` installs the guarded MLflow hook |
 | `reports` | plotly | figures of the HTML run reports |
 | `docs` | mkdocs-material, kedro-viz, ruamel.yaml | the project's documentation site (`armature` mkdocs plugin) |
 | `viz` | kedro-viz | local interactive visualisation |
 
-The core (DuckLake access, freshness, serving, steps, tracking protocol, methodology lock,
-Argo rendering, `armature` console) imports without any extra.
+The core (freshness registries on local files or S3, step results, tracking protocol and run
+reports, methodology lock, Argo rendering, `armature` console) needs no extra. The "Choisir ses
+briques" guide of the documentation tells which extras a project needs.
 
 The Helm library chart is published as an OCI artifact, at the same version as the package:
 
 ```yaml
 dependencies:
   - name: armature-pipeline
-    version: 0.1.0
+    version: 0.3.0
     repository: oci://ghcr.io/qbolliet/charts
 ```
 
@@ -112,9 +111,9 @@ permissions:
 
 jobs:
   tests:
-    uses: qbolliet/armature/.github/workflows/reusable-tests.yml@v0.1.0
+    uses: qbolliet/armature/.github/workflows/reusable-tests.yml@v0.3.0
     with:
-      uv-args: --group dev --extra mlflow
+      uv-args: --group dev --extra mlflow --extra ducklake
       kedro-namespace: example
       chart-sync: helm/example-pipeline
     secrets: inherit
@@ -123,11 +122,12 @@ jobs:
     permissions:
       contents: read
       packages: write          # only to publish
-    uses: qbolliet/armature/.github/workflows/reusable-helm.yml@v0.1.0
+    uses: qbolliet/armature/.github/workflows/reusable-helm.yml@v0.3.0
     with:
       charts: helm/example-pipeline
       presets: '[{"name": "cloud", "chart": "helm/example-pipeline", "set": ["kedroEnv=cloud"]}]'
       publish: ${{ startsWith(github.ref, 'refs/tags/v') }}
+      tag-prefix: v           # tag v1.2.3: every published chart must be at version 1.2.3
       oci-repository: oci://ghcr.io/example-org/charts
     secrets: inherit
 ```
@@ -141,9 +141,10 @@ jobs:
 
 ## Compatibility
 
-| armature | Python | Kedro | statflows | Argo Workflows | Helm |
-|---|---|---|---|---|---|
-| 0.1.x | 3.13, 3.14 | 1.6+ | 0.4.1 | 3.x, declared by `argo.version` | 3.8+ (OCI) |
+| armature | Python | Kedro | dt-ducklake-manager (`ducklake`) | statflows (`downloads`) | Argo Workflows | Helm |
+|---|---|---|---|---|---|---|
+| 0.3.x | 3.13 | 1.6+ | 0.7.1+ | 0.4.1+ | 3.x, declared by `argo.version` | 3.8+ (OCI) |
+| 0.1.x, 0.2.x | 3.13, 3.14 | 1.6+ | 0.6.1, always installed | 0.4.1, always installed | 3.x | 3.8+ (OCI) |
 
 ## Repository layout
 

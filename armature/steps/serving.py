@@ -54,7 +54,7 @@ class SourceTable:
         catalog_alias: Alias of the attached source catalog.
         schema: Schema of the table.
         table: Table name (``fact_table`` for every table written by
-            ``statflows.write_dataframe``).
+            ``dt_ducklake_manager.tables.write_dataframe``).
 
     Examples:
         >>> SourceTable("results", "scores").qualified_name

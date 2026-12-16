@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "step": "scores",
+  "fragment": "E2022/",
+  "entries": {
+    "E2022|": {
+      "unit": {
+        "edition": "E2022",
+        "region": ""
+      },
+      "last_computed": "2026-02-01T00:00:00+00:00",
+      "upstream_watermark": null,
+      "fingerprints": {},
+      "reason": "first"
+    }
+  }
+}

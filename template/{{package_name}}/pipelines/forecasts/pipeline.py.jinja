@@ -30,7 +30,7 @@ def create_pipeline(parameters: Optional[Mapping[str, Any]] = None) -> Pipeline:
             fit_forecasts_node,
             inputs={
                 "observations": "series.observations",
-                "catalogs": "ducklake.catalogs",
+                {{ '"catalogs": "ducklake.catalogs"' if ducklake else '"tables": "files.tables"' }},
                 "registry": "state.forecasts",
                 "forecasts": "params:forecasts",
                 "runtime": "params:runtime",

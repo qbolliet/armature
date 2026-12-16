@@ -8,8 +8,8 @@ targets local file catalogs (local and test environments) with the same call
 signature. :class:`ConnectionReader` and :class:`BorrowedReader` give a worker
 a connection of its own, or lend the caller's one.
 
-``dt_ducklake_manager`` is imported lazily inside the factories, so this module
-stays importable without it.
+``dt_ducklake_manager`` (extra ``ducklake``) is imported lazily inside the
+factories, so this module stays importable without it.
 """
 # Importation des modules
 # Modules de base
@@ -19,6 +19,7 @@ from typing import Any, Callable, Dict, Mapping, Optional, Sequence
 
 # Modules du package
 from armature.ducklake.location import DuckLakeLocation
+from armature.extras import requires_extra
 
 # Identifiants obligatoires à la connexion : clé du mapping -> variable d'origine
 # (nommée dans le message d'erreur, puisque credentials.yml la lit)
@@ -160,7 +161,7 @@ def build_connector(
         An unconnected ``dt_ducklake_manager.DuckLakeConnector``.
 
     Raises:
-        ImportError: If ``dt-ducklake-manager`` is not installed.
+        ImportError: If the ``ducklake`` extra is not installed.
 
     Examples:
         >>> connector = build_connector(
@@ -168,12 +169,8 @@ def build_connector(
         ... )  # doctest: +SKIP
     """
     # Import paresseux : le reste du paquet s'importe sans dt-ducklake-manager
-    try:
+    with requires_extra("ducklake"):
         from dt_ducklake_manager import DuckLakeConnector
-    except ImportError as exc:
-        raise ImportError(
-            "dt-ducklake-manager is required to build a DuckLake connector"
-        ) from exc
 
     return DuckLakeConnector.from_postgres(
         data_path=location.data_url,
@@ -371,14 +368,10 @@ class FileConnectorFactory:
             An unconnected ``dt_ducklake_manager.DuckLakeConnector``.
 
         Raises:
-            ImportError: If ``dt-ducklake-manager`` is not installed.
+            ImportError: If the ``ducklake`` extra is not installed.
         """
-        try:
+        with requires_extra("ducklake"):
             from dt_ducklake_manager import DuckLakeConnector
-        except ImportError as exc:
-            raise ImportError(
-                "dt-ducklake-manager is required to build a DuckLake connector"
-            ) from exc
 
         catalog_path, data_path = self.paths(location)
         return _sqlite_connector_class(DuckLakeConnector)(

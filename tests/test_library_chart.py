@@ -138,6 +138,7 @@ def test_neutral_defaults_name_nothing(tree: Path) -> None:
         ("argo.version=", "argo.version"),
         ("postgres.existingSecret=", "postgres.existingSecret"),
         ("kedroEnv=other", "files/dag-other.yaml"),
+        ("ducklake.enabled=no-boolean", "ducklake.enabled"),
     ],
 )
 def test_required_values_fail_explicitly(tree: Path, option: str, message: str) -> None:
@@ -167,6 +168,31 @@ def test_preflight_carries_helm_and_argocd_hooks(tree: Path) -> None:
         assert hooks["argocd.argoproj.io/hook"] == "PreSync"
         assert hooks["argocd.argoproj.io/hook-delete-policy"] == "BeforeHookCreation,HookSucceeded"
     assert config_map["argocd.argoproj.io/sync-wave"] == "-1"
+
+
+def test_preflight_with_ducklake_runs_the_copied_script(tree: Path) -> None:
+    """Par défaut, le pré-vol exige PostgreSQL et lance le script copié dans le chart."""
+    container = _resources(tree)["Pod/toy-pipeline-preflight"]["spec"]["containers"][0]
+    assert container["command"] == ["python", "/preflight/preflight.py"] and "args" not in container
+    environment = {item["name"]: item.get("value") for item in container["env"]}
+    assert environment["PREFLIGHT_REQUIRED"] == "PGHOST PGPORT PGUSER PGPASSWORD MLFLOW_TRACKING_URI"
+
+
+def test_a_project_without_ducklake_needs_no_postgres(tree: Path) -> None:
+    """Sans DuckLake : aucun secret PostgreSQL exigé, pré-vol lancé par le module du paquet."""
+    without = ("--set", "ducklake.enabled=false", "--set", "postgres.existingSecret=")
+    resources = _resources(tree, *without, "--set", "preflight.s3Path=s3://bucket/project")
+    assert "ConfigMap/toy-pipeline-preflight" not in resources
+    spec = resources["Pod/toy-pipeline-preflight"]["spec"]
+    (container,) = spec["containers"]
+    assert container["command"] == ["python", "-m", "armature.deploy.preflight"]
+    assert container["args"] == ["--required=MLFLOW_TRACKING_URI", "--s3-path=s3://bucket/project", "--timeout=15"]
+    assert not {"env", "envFrom", "volumeMounts"} & set(container) and "volumes" not in spec
+    assert "PGHOST" not in _template(tree, *without).stdout
+    # Secret nommé explicitement : le projet s'en sert pour autre chose, il reste exposé
+    kept = _resources(tree, "--set", "ducklake.enabled=false")["Pod/toy-pipeline-preflight"]["spec"]["containers"][0]
+    assert kept["envFrom"] == [{"secretRef": {"name": "toy-postgres", "optional": True}}]
+    assert kept["args"][0] == "--required=MLFLOW_TRACKING_URI"
 
 
 def test_schema_validates_project_values(tree: Path) -> None:

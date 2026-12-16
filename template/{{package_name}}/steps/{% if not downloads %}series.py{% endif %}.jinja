@@ -94,7 +94,7 @@ def simulate_series(
         registry: Freshness registry of the step.
         params: The ``series`` parameters (``SIMULATION`` block).
         requested: Fingerprints recorded for the series written.
-        run_id: Workflow identifier recorded on the DuckLake snapshot.
+        run_id: Workflow identifier recorded with the write.
 
     Returns:
         The step result: rows written and freshness metrics, failures by series.

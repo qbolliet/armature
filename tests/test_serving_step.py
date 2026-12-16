@@ -22,6 +22,9 @@ from armature.steps.serving import (
 )
 from armature.tracking import CapturingTracker
 
+# Tests propres à l'extra `ducklake`
+pytestmark = pytest.mark.ducklake
+
 # Tables servies : une table partitionnée qui lit l'entrepôt avec un fragment et une
 # macro du prélude, une table qui lit une source facultative
 TABLES = {

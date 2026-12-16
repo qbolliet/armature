@@ -5,9 +5,15 @@ Ce fichier guide Claude Code dans ce dépôt.
 ## Présentation
 
 `{{ project_name }}` est le backend Kedro d'un projet construit sur le socle `armature`
+{%- if ducklake %}
 ({{ armature_repository }}). Le socle fournit les registres de fraîcheur, l'accès DuckLake,
 le suivi MLflow, le rendu Argo, le chart bibliothèque et les pages génériques du site ; ce
 dépôt ne contient que ce que le projet modifie.
+{%- else %}
+({{ armature_repository }}). Le socle fournit les registres de fraîcheur, le suivi MLflow, le
+rendu Argo, le chart bibliothèque et les pages génériques du site ; ce dépôt ne contient que
+ce que le projet modifie, dont l'accès à ses tables Parquet (`{{ package_name }}/files.py`).
+{%- endif %}
 
 | Chemin | Contenu |
 |---|---|
@@ -25,7 +31,7 @@ dépôt ne contient que ce que le projet modifie.
   `REGISTRY`) ; le catalogue les répète et `kedro {{ kedro_namespace }} config-check` vérifie
   l'accord.
 - Un nœud ne reçoit jamais un dataset qu'il écrit : il construit sa poignée depuis
-  `ducklake.catalogs` et la renvoie en sortie.
+  `{{ 'ducklake.catalogs' if ducklake else 'files.tables' }}` et la renvoie en sortie.
 - Tout nœud porte exactement un tag `experiment.*` et les tags `cadence.*` des cadences qui
   l'exécutent. Après une modification des pipelines ou des cadences :
   `kedro {{ kedro_namespace }} render-argo`.

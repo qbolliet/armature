@@ -44,6 +44,7 @@ from armature.freshness import (
     parse_force_list,
     split_qualified,
 )
+from armature.freshness.cursors import invalidate_cursors
 
 # Préfixe des datasets des registres de fraîcheur dans le catalogue (`state.<étape>`)
 REGISTRY_DATASET_PREFIX = "state."
@@ -327,12 +328,9 @@ def reset_cursors(registry: FreshnessRegistry, step: str, *, dry_run: bool = Fal
     Returns:
         The cursors invalidated.
     """
-    from armature.ducklake.cursors import StepCursors
-
-    cursors = StepCursors(registry, step)
-    units = cursors.invalidate()
+    units = invalidate_cursors(registry, step)
     if not dry_run:
-        cursors.save()
+        registry.save()
     return units
 
 

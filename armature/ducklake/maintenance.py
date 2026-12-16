@@ -29,6 +29,9 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 from zoneinfo import ZoneInfo
 
+# Modules du package
+from armature.extras import requires_extra
+
 logger = logging.getLogger(__name__)
 
 # Clés de la colonne `changes` d'un snapshot qui désignent une écriture de données
@@ -697,11 +700,12 @@ def vacuum_analyze(pg: Mapping[str, Any], dbname: str) -> None:
         dbname: Database of the catalog metadata.
 
     Raises:
-        ImportError: If ``psycopg2`` is not installed.
+        ImportError: If ``psycopg2`` (extra ``ducklake``) is not installed.
         psycopg2.Error: If the connection or the statement fails.
     """
-    # Import paresseux : psycopg2 vient de dt-ducklake-manager, absent des environnements fichiers
-    import psycopg2
+    # Import paresseux : psycopg2 ne sert qu'aux catalogues PostgreSQL, jamais aux catalogues fichiers
+    with requires_extra("ducklake"):
+        import psycopg2
 
     connection = psycopg2.connect(
         host=pg["host"], port=pg["port"], user=pg["user"], password=pg["password"], dbname=dbname

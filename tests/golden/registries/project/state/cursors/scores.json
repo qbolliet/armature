@@ -1,0 +1,33 @@
+{
+  "schema_version": 2,
+  "step": "cursors",
+  "fragment": "scores",
+  "entries": {
+    "scores|sales|flows": {
+      "unit": {
+        "step": "scores",
+        "catalog": "sales",
+        "schema": "flows"
+      },
+      "last_computed": "2026-03-01T00:00:00+00:00",
+      "upstream_watermark": null,
+      "fingerprints": {},
+      "reason": "absent",
+      "snapshot": 7,
+      "fingerprint": "0011223344556677"
+    },
+    "scores|sales|orders": {
+      "unit": {
+        "step": "scores",
+        "catalog": "sales",
+        "schema": "orders"
+      },
+      "last_computed": "2026-03-01T00:00:00+00:00",
+      "upstream_watermark": null,
+      "fingerprints": {},
+      "reason": "absent",
+      "snapshot": 12,
+      "fingerprint": "0011223344556677"
+    }
+  }
+}

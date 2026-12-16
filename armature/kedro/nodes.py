@@ -44,7 +44,7 @@ import pandas as pd
 
 # Modules du package
 from armature.freshness import ForceSpec, ScopeFilter
-from armature.ducklake import workflow_run_id
+from armature.runtime import workflow_run_id
 from armature.steps.result import StepResult
 from armature.tracking import RunTracker
 from armature.tracking.sections import SectionsRegistry

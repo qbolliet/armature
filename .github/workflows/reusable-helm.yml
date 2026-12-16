@@ -15,12 +15,17 @@ name: reusable-helm
 #       with:
 #         charts: helm/<projet>-pipeline
 #         presets: '[{"name": "pipeline", "chart": "helm/<projet>-pipeline"}]'
-#         publish: ${{ startsWith(github.ref, 'refs/tags/') }}
+#         publish: ${{ startsWith(github.ref, 'refs/tags/v') }}
+#         tag-prefix: v
 #         oci-repository: oci://ghcr.io/<propriétaire>/charts
 #       secrets: inherit
 #
 # Le workflow ne déclare aucune permission : il hérite du jeton de l'appelant
 # (`contents: read`, plus `packages: write` pour publier avec GITHUB_TOKEN).
+#
+# Publication depuis une étiquette : la version de chaque chart doit être celle de
+# l'étiquette (voir `tag-prefix`). Une étiquette n'est jamais réutilisée : republier un
+# chart, c'est publier une nouvelle version.
 
 on:
   workflow_call:
@@ -51,6 +56,12 @@ on:
         description: Publication OCI des charts applicatifs
         type: boolean
         default: false
+      tag-prefix:
+        description: >-
+          Préfixe des étiquettes de publication (ex. v pour v1.2.3), ôté du nom de
+          l'étiquette pour obtenir la version attendue de chaque chart publié
+        type: string
+        default: ""
       oci-repository:
         description: Dépôt OCI de publication (ex. oci://ghcr.io/<propriétaire>/charts)
         type: string
@@ -85,6 +96,32 @@ jobs:
       NAMESPACE: ${{ inputs.namespace }}
     steps:
       - uses: actions/checkout@v7
+
+      # Un chart publié sous une version qui n'est pas celle de l'étiquette serait introuvable
+      # pour qui déploie cette étiquette, ou écraserait une version déjà déployée. Contrôle
+      # placé en tête : rien n'est empaqueté en cas d'écart. Bloc identique à celui de
+      # charts.yml (tests/test_chart_version_guard.py)
+      - name: Version des charts
+        if: inputs.publish
+        env:
+          TAG_PREFIX: ${{ inputs.tag-prefix }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" != "tag" ]; then
+            echo "Publication sans étiquette (référence $GITHUB_REF_NAME) : version des charts non contrôlée"
+            exit 0
+          fi
+          expected=${GITHUB_REF_NAME#"$TAG_PREFIX"}
+          status=0
+          for chart in $CHARTS; do
+            # Champ `version` de premier niveau (ceux des dépendances sont en retrait), sans
+            # commentaire ni guillemets
+            version=$(sed -n 's/^version:[[:space:]]*//p' "$chart/Chart.yaml" | sed 's/[[:space:]]*#.*//' | tr -d "\"' \r")
+            if [ "$version" != "$expected" ]; then
+              echo "::error::$chart : version lue ${version:-absente}, version attendue $expected (étiquette $GITHUB_REF_NAME)"
+              status=1
+            fi
+          done
+          exit "$status"
 
       - uses: azure/setup-helm@v4
         with:

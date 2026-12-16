@@ -15,7 +15,7 @@ from {{ package_name }}.pipeline_registry import register_pipelines
 from {{ package_name }}.pipelines.tags import CADENCE_TAGS
 
 # Nœuds métier : un run MLflow chacun, dans son expérience
-BUSINESS_NODES = {"{{ 'download_series' if use_statflows_downloads else 'simulate_series' }}", "fit_forecasts", "publish_serving"}
+BUSINESS_NODES = {"{{ 'download_series' if downloads else 'simulate_series' }}", "fit_forecasts"{{ ', "publish_serving"' if ducklake }}}
 
 
 @pytest.fixture(scope="module")
@@ -41,11 +41,13 @@ def test_every_business_node_runs_at_every_cadence(pipelines) -> None:
         assert BUSINESS_NODES <= names
 
 
+{% if ducklake -%}
 def test_the_maintenance_closes_the_workflow(pipelines) -> None:
     (node,) = pipelines["maintenance"].nodes
     assert "onexit" in node.tags
 
 
+{% endif -%}
 @pytest.mark.parametrize("environment", ["test", "cloud"])
 def test_the_catalog_designates_what_the_parameters_describe(environment: str, tmp_path: Path) -> None:
     output = succeeded(run_command(tmp_path, "-m", "kedro", "{{ kedro_namespace }}", "config-check", "-e", environment))

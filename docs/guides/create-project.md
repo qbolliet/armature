@@ -3,7 +3,8 @@
 Le template copier d'`armature` génère un projet **backend** complet et fonctionnel : pipeline
 Kedro, configuration par environnement, chart backend, workflows de CI, site de documentation
 et fragment du dépôt plateforme. Le pipeline généré est un exemple de bout en bout (séries,
-prévision naïve par série, publication de service, maintenance) à remplacer par celui du projet.
+prévision naïve par série, et, avec DuckLake, publication de service et maintenance) à remplacer
+par celui du projet.
 
 Aucun frontend n'est généré : un projet qui en a un l'ajoute par son propre chart (voir
 [Ajouter un frontend](add-frontend.md)).
@@ -30,15 +31,21 @@ besoin d'un dépôt git). Aucune tâche n'accède au réseau.
 | `kedro_namespace` | le paquet | groupe de commandes `kedro <namespace> …` et préfixe des résolveurs |
 | `github_owner` | `example-org` | propriétaire du dépôt, registres GHCR de l'image et du chart |
 | `image_name` | `ghcr.io/<propriétaire>/<projet>` | image du backend |
-| `python_version` | `3.13` | `3.13` ou `3.14` |
+| `python_version` | `3.13` | seule version prise en charge par le socle |
 | `resource_prefix` | le projet | préfixe des ressources partagées (40 caractères au plus) |
-| `s3_bucket` | `example-bucket` | bucket des fichiers des catalogues et des registres |
-| `use_statflows_downloads` | non | séries téléchargées par statflows plutôt que simulées |
+| `s3_bucket` | `example-bucket` | bucket des tables et des registres |
+| `storage` | `ducklake` | `ducklake` : catalogues DuckLake, publication de service, maintenance ; `none` : tables Parquet, sans base de données |
+| `downloads` | non | séries téléchargées par statflows plutôt que simulées ; posée avec `storage: ducklake` |
 | `statflows_provider` | — | fournisseur statflows, si téléchargements |
-| `serving_reader` | non | un frontend lit le catalogue de service : rôle `<préfixe>_reader` déclaré |
+| `serving_reader` | non | un frontend lit le catalogue de service : rôle `<préfixe>_reader` déclaré ; posée avec `storage: ducklake` |
 | `frontend_url` | — | URL du frontend, citée par le site, si lecteur |
 | `entry_points` | `[{name: monthly, cron: "0 6 5 * *"}]` | points d'entrée planifiés (cron à cinq champs, contrôlé) |
 | `armature_version` | version courante | paquet, workflows réutilisables et chart bibliothèque |
+
+`storage` et `downloads` fixent les extras d'`armature` installés : voir
+[Choisir ses briques](choose-bricks.md). Sans DuckLake, le projet n'a ni pipeline de service, ni
+maintenance, ni bases ou rôles PostgreSQL, et ses tables sont lues et écrites par un module à lui,
+`<paquet>/files.py`.
 
 Les réponses sont enregistrées dans `.copier-answers.yml`, relu par `copier update`.
 
@@ -64,7 +71,7 @@ MON_PROJET_TEST_ROOT=.test-run MLFLOW_ALLOW_FILE_STORE=true \
 ```
 
 L'environnement `test` n'utilise ni PostgreSQL ni stockage objet : catalogues DuckLake sur
-fichiers, registres de fraîcheur et magasin MLflow sous `.test-run/`.
+fichiers (ou tables Parquet), registres de fraîcheur et magasin MLflow sous `.test-run/`.
 
 ## Ce qui est généré
 

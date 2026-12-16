@@ -2,11 +2,18 @@
 forecasts:
   # Table des prévisions : même emplacement que `forecasts.table` du catalogue
   LOCATION:
+{%- if ducklake %}
     dbname: {{ db_prefix }}_forecasts
     catalog_alias: forecasts
     schema: forecasts
     bucket: {{ s3_bucket }}
     data_path: {{ resource_prefix }}/datasets/forecasts/
+{%- else %}
+    bucket: {{ s3_bucket }}
+    folder: {{ resource_prefix }}/datasets/forecasts
+    # Un fichier par série et par origine : une nouvelle origine ne réécrit pas les autres
+    partition: [SERIES, ORIGIN]
+{%- endif %}
   # Registre de fraîcheur (même gabarit que `state.forecasts`)
   REGISTRY:
     PATH_TEMPLATE: "{{ resource_prefix }}/state/forecasts/{series}.json"

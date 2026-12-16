@@ -5,6 +5,10 @@ des fichiers de suppression et des snapshots. Sans entretien, les lectures se d�
 et le stockage croît sans limite. `armature` fournit un nœud de maintenance qui garde les
 catalogues rapides et leur stockage borné, **sans intervention humaine**.
 
+!!! note "Extra `ducklake`"
+    La maintenance n'existe qu'avec DuckLake. Un projet sans lui n'a pas de gestionnaire de fin :
+    voir [Choisir ses briques](../guides/choose-bricks.md).
+
 ## Principe
 
 Le nœud `maintain_ducklake` s'exécute comme **gestionnaire de fin** (`onExit`) du workflow

@@ -12,18 +12,23 @@ from typing import Any, Dict, List, Mapping
 
 import pandas as pd
 import pytest
-from statflows.core.reports import DownloadReport, QueryReport
+pytest.importorskip("statflows")
 
-from armature.steps import downloads
-from armature.steps.downloads import (
+from statflows.core.reports import DownloadReport, QueryReport  # noqa: E402
+
+from armature.steps import downloads  # noqa: E402
+from armature.steps.downloads import (  # noqa: E402
     DownloadFailureError,
     PlannedQueries,
     plan_download,
     query_metrics,
     run_download,
 )
-from armature.steps.result import StepResult
-from armature.tracking import NullTracker
+from armature.steps.result import StepResult  # noqa: E402
+from armature.tracking import NullTracker  # noqa: E402
+
+# Tests propres à l'extra `downloads`
+pytestmark = pytest.mark.downloads
 
 # Paramètres d'une source fictive (disposition attendue par l'étape)
 DATAFLOW = "ITEMS"

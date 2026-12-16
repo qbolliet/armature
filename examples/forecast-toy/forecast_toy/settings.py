@@ -16,7 +16,7 @@ from forecast_toy.freshness_scope import SCOPE_FILTERS
 
 _SETTINGS = project_settings(
     "forecast",
-    # Racine de l'environnement `test` : catalogues, registres et MLflow sous ce dossier
+    # Racine de l'environnement `test` : tables, registres et MLflow sous ce dossier
     test_root_env="FORECAST_TOY_TEST_ROOT",
     # Périmètre du forçage, enregistré en tag `forced` des runs MLflow
     scope_filters=SCOPE_FILTERS,

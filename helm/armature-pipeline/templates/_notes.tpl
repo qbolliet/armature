@@ -18,7 +18,7 @@ Planifications ({{ $values.schedules.timezone }}){{ if $values.schedules.suspend
   - {{ $values.workflow.name }}-{{ $entry.name }} : {{ (index $values.schedules.entryPoints $entry.name | default dict).cron | default $entry.cron }} ({{ len $entry.tasks }} tâches)
 {{- end }}
 
-Contrôle de pré-vol (secrets, MLflow, PostgreSQL, S3, sans afficher de valeur), hook
+Contrôle de pré-vol (secrets, MLflow, {{ if $values.ducklake.enabled }}PostgreSQL, {{ end }}S3, sans afficher de valeur), hook
 PreSync sous ArgoCD, sinon :
   helm test {{ $root.Release.Name }} -n {{ $root.Release.Namespace }} --logs
 

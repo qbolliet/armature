@@ -12,7 +12,11 @@
 
 ::: armature.kedro.mlflow_hook
 
+::: armature.kedro.registry_dataset
+
 ::: armature.kedro.datasets
+
+::: armature.kedro.client_dataset
 
 ::: armature.kedro.mlflow_datasets
 

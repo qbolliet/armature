@@ -11,12 +11,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from statflows.core.download import (
+pytest.importorskip("statflows")
+
+from statflows.core.download import (  # noqa: E402
     _json_safe,
     _parse_iso,
     _primary_keys,
     _schema_name,
 )
+
+# Tests propres à l'extra `downloads`
+pytestmark = pytest.mark.downloads
 
 UTC = timezone.utc
 

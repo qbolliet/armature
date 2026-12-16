@@ -5,10 +5,12 @@ Backend Kedro de `{{ project_name }}`, généré par le template du socle
 
 | Étape | Nœud | Rôle |
 |---|---|---|
-| séries | `{{ 'download_series' if use_statflows_downloads else 'simulate_series' }}` | {% if use_statflows_downloads %}téléchargement incrémental par statflows{% else %}simulation déterministe{% endif %} |
+| séries | `{{ 'download_series' if downloads else 'simulate_series' }}` | {% if downloads %}téléchargement incrémental par statflows{% else %}simulation déterministe{% endif %} |
 | prévisions | `fit_forecasts` | un modèle naïf saisonnier par série périmée |
+{%- if ducklake %}
 | publication | `publish_serving` | catalogue de service, reconstruit en une transaction |
 | maintenance | `maintain_ducklake` | compaction et nettoyage, en fin de workflow |
+{%- endif %}
 
 ## Amorçage
 
@@ -32,8 +34,13 @@ Les fichiers produits (`uv.lock`, `helm/{{ chart_name }}/files/`, `values.schema
   uv run python -m {{ package_name }} --env test
 ```
 
+{% if ducklake -%}
 L'environnement `test` n'utilise ni PostgreSQL ni stockage objet : catalogues DuckLake sur
 fichiers, registres et MLflow sous `.test-run/`.
+{%- else -%}
+L'environnement `test` n'utilise pas de stockage objet : tables, registres et MLflow sous
+`.test-run/`.
+{%- endif %}
 
 ## Contrôles
 
@@ -58,4 +65,4 @@ Puis régénérer les fichiers rendus (commandes d'amorçage) et relire le diff.
 ## Déployer
 
 `deploy/platform/` est le fragment à reporter dans le dépôt plateforme (Application ArgoCD,
-valeurs d'environnement, bases et rôles PostgreSQL, Secrets attendus) : voir son `README.md`.
+valeurs d'environnement{{ ', bases et rôles PostgreSQL' if ducklake }}, Secrets attendus) : voir son `README.md`.

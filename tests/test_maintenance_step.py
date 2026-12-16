@@ -17,6 +17,9 @@ from armature.ducklake import maintenance as ops
 from armature.steps import maintenance as step
 from armature.tracking import CapturingTracker
 
+# Tests propres à l'extra `ducklake`
+pytestmark = pytest.mark.ducklake
+
 ALIAS = "db"
 SCHEMA = "s1"
 

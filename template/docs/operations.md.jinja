@@ -19,14 +19,16 @@ Chaque tâche publie un rapport (description du run MLflow et artefact HTML). Le
 
 | Nœud | Métrique | Seuil | Gravité |
 |---|---|---|---|
-{%- if use_statflows_downloads %}
+{%- if downloads %}
 | `download_series` | `download/error_share` | ≤ 0,05 | alerte |
 {%- else %}
 | `simulate_series` | `freshness/units_candidates` | > 0 | erreur |
 {%- endif %}
 | `fit_forecasts` | `freshness/units_candidates` | > 0 | erreur |
 | `fit_forecasts` | `forecasts/holdout/mase_max` | ≤ 2 | alerte |
+{%- if ducklake %}
 | `publish_serving` | `serving/forecasts/rows` | > 0 | erreur |
+{%- endif %}
 
 ## Forcer un recalcul
 
@@ -45,5 +47,5 @@ forecasts --series S01` marque les séries périmées pour la prochaine cadence.
 ## Déploiement
 
 Le dossier `deploy/platform/` est le fragment à reporter dans le dépôt plateforme
-(Application ArgoCD, valeurs d'environnement, bases et rôles PostgreSQL, Secrets attendus).
+(Application ArgoCD, valeurs d'environnement{{ ', bases et rôles PostgreSQL' if ducklake }}, Secrets attendus).
 Une nouvelle version se déploie par une PR de ce dépôt (`targetRevision` et `image.tag`).

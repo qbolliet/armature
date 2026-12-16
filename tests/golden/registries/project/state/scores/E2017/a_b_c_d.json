@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "step": "scores",
+  "fragment": "E2017/a b/c@d",
+  "entries": {
+    "E2017|a b/c@d": {
+      "unit": {
+        "edition": "E2017",
+        "region": "a b/c@d"
+      },
+      "last_computed": null,
+      "upstream_watermark": null,
+      "fingerprints": {},
+      "reason": "pending",
+      "pending_since": 42
+    }
+  }
+}

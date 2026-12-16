@@ -3,6 +3,7 @@ _commit: 8979a45
 _src_path: gh:qbolliet/armature
 armature_path: ../..
 armature_version: 0.1.0
+downloads: false
 entry_points:
 -   cron: 0 6 5 * *
     name: monthly
@@ -18,4 +19,4 @@ python_version: '3.13'
 resource_prefix: forecast-toy
 s3_bucket: example-bucket
 serving_reader: true
-use_statflows_downloads: false
+storage: ducklake

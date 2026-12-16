@@ -3,7 +3,7 @@
 ## Prerequisites
 
 - [uv](https://docs.astral.sh/uv/) >= 0.5
-- Python >= 3.13
+- Python 3.13
 - [Helm](https://helm.sh/) >= 3.8 and [kubeconform](https://github.com/yannh/kubeconform)
   for the chart checks (optional locally: the Helm tests are skipped without Helm; on
   Windows, `helm` inside WSL is found through `wsl -e helm`, or set `HELM_BIN`)
@@ -20,10 +20,11 @@ uv sync --all-extras --group dev --group docs
 # Tests
 uv run pytest                          # full suite, end-to-end tests included
 uv run pytest -m "not slow"            # without the end-to-end tests (toy project, DuckLake)
+uv run pytest -m "not ducklake and not downloads and not template"   # tests of the core
 
 # Code quality
 uv run ruff check .
-uv run lint-imports                    # armature never imports a project or a domain package
+uv run lint-imports                    # no project nor domain package, no extra in the core
 
 # Helm library and example chart
 helm lint helm/armature-pipeline
@@ -41,7 +42,7 @@ uv run mkdocs build --strict           # fails on any warning
 
 # Copier template (network, Helm and kubeconform required)
 uv run pytest -m template              # generate, bootstrap and check one project per answer set
-uv run pytest -m template -k monthly   # a single answer set
+uv run pytest -m template -k files     # a single answer set (here, without DuckLake)
 ```
 
 ## Template and example
@@ -84,6 +85,15 @@ A new public module needs a `::: armature.module` entry in the matching page of
   file basenames must be unique across folders, and shared helpers are imported with
   `from conftest import …`.
 - End-to-end tests (toy Kedro project, temporary DuckLake catalogs) carry the `slow` marker.
+- Tests that need an extra carry its marker, `ducklake` or `downloads`, and are skipped without
+  it. The CI also runs the suite in an environment holding no extra at all; to reproduce it:
+
+  ```bash
+  UV_PROJECT_ENVIRONMENT=build/venv-core uv sync --frozen --no-default-groups --group dev
+  UV_PROJECT_ENVIRONMENT=build/venv-core uv run --no-sync pytest \
+    -m "not ducklake and not downloads and not template"
+  ```
+
 - Template smoke tests carry the `template` marker and are excluded by default
   (`addopts = -m "not template"`); `-m template` selects them.
 - A golden file (`tests/**/golden/`) changes only with the code that renders it.
@@ -123,6 +133,9 @@ Automated by [release-please](https://github.com/googleapis/release-please):
 
 The package, the library chart and the reusable workflows share one version: a project
 upgrades them together.
+
+Before publishing, the `charts` workflow checks that the chart version is the tag without its
+`v`. A tag is never reused nor moved: publishing again means releasing a new version.
 
 The `RELEASE_PLEASE_TOKEN` secret (a fine-grained personal access token with *contents* and
 *pull requests* write access on this repository) is required: tags and pull requests created

@@ -1,0 +1,316 @@
+"""Tables of the project, kept as Parquet files on the local disk or on S3.
+
+A table is a folder of Parquet files, one per value of its partition columns:
+``<folder>/<series>.parquet``, or ``<folder>/<series>/<origin>.parquet`` with two
+columns. A write rewrites the files of the partitions it touches and leaves the
+others alone.
+
+This module holds what the project needs and no more: a handle that reads the
+table whole and merges rows on their natural key (:class:`ParquetTable`), and
+the two Kedro datasets handing it out. There is neither transaction between two
+files, nor SQL, nor history: a write interrupted halfway is repaired by the next
+run, since the freshness registry only moves once every file is written.
+"""
+# Importation des modules
+# Modules de base
+from __future__ import annotations
+
+from dataclasses import dataclass
+from io import BytesIO
+import logging
+import os
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+
+import pandas as pd
+from kedro.io import AbstractDataset, DatasetError
+
+# Socle
+from armature.freshness.storage import S3Storage, sanitize_shard
+from armature.kedro.registry_dataset import s3_storage_options
+
+# Initialisation du logger
+logger = logging.getLogger(__name__)
+
+# Extension des fichiers d'une table
+_SUFFIX = ".parquet"
+
+
+# Emplacement d'une table
+@dataclass(frozen=True)
+class TableLocation:
+    """Where the files of a table live, and how its rows are split between them.
+
+    Attributes:
+        folder: Key prefix in ``bucket``, or local folder.
+        partition: Columns whose values name the file of a row.
+        bucket: S3 bucket; ``None`` for the local disk.
+    """
+
+    folder: str
+    partition: Tuple[str, ...]
+    bucket: Optional[str] = None
+
+    # Construction depuis un bloc de configuration
+    @classmethod
+    def of(cls, config: Mapping[str, Any]) -> "TableLocation":
+        """Build the location of a ``LOCATION`` block of the parameters.
+
+        Args:
+            config: ``folder``, ``partition`` and, on S3, ``bucket``.
+
+        Returns:
+            The location.
+
+        Examples:
+            >>> TableLocation.of({"folder": "example/series/", "partition": ["series"], "bucket": None})
+            TableLocation(folder='example/series', partition=('series',), bucket=None)
+        """
+        return cls(str(config["folder"]).rstrip("/"), tuple(config["partition"]), config.get("bucket"))
+
+
+# Poignée d'une table
+class ParquetTable:
+    """Handle on the files of one table; nothing is read nor connected before a call.
+
+    Args:
+        location: Folder, partition columns and bucket of the table.
+        storage_options: Connection arguments of the S3 client; those missing
+            are read from the environment, as for the freshness registries.
+
+    Examples:
+        >>> import tempfile
+        >>> table = ParquetTable(TableLocation(tempfile.mkdtemp(), ("series",)))
+        >>> table.upsert(pd.DataFrame({"series": ["S1", "S2"], "value": [1.0, 2.0]}), ["series"])
+        2
+        >>> table.upsert(pd.DataFrame({"series": ["S2"], "value": [3.0]}), ["series"])
+        1
+        >>> table.read()["value"].tolist()
+        [1.0, 3.0]
+    """
+
+    def __init__(self, location: TableLocation, storage_options: Optional[Mapping[str, Any]] = None) -> None:
+        self.location = location
+        self._storage_options = dict(storage_options or {})
+        self._s3: Any = None
+
+    # Client S3, connecté au premier usage
+    def _client(self) -> Any:
+        if self._s3 is None:
+            self._s3 = S3Storage().connect(**self._storage_options).s3
+        return self._s3
+
+    # Liste des fichiers de la table
+    def files(self) -> List[str]:
+        """List the files of the table.
+
+        Returns:
+            Sorted local paths, or S3 keys; empty before the first write.
+        """
+        if self.location.bucket is None:
+            return sorted(path.as_posix() for path in Path(self.location.folder).rglob(f"*{_SUFFIX}"))
+        pages = self._client().get_paginator("list_objects_v2").paginate(
+            Bucket=self.location.bucket, Prefix=f"{self.location.folder}/",
+        )
+        keys = [entry["Key"] for page in pages for entry in page.get("Contents", [])]
+        return sorted(key for key in keys if key.endswith(_SUFFIX))
+
+    # Lecture d'un fichier
+    def _load(self, file: str) -> pd.DataFrame:
+        if self.location.bucket is None:
+            content = Path(file).read_bytes()
+        else:
+            content = self._client().get_object(Bucket=self.location.bucket, Key=file)["Body"].read()
+        return pd.read_parquet(BytesIO(content))
+
+    # Écriture d'un fichier, en une fois : jamais de fichier à moitié écrit
+    def _save(self, file: str, rows: pd.DataFrame) -> None:
+        buffer = BytesIO()
+        rows.to_parquet(buffer, index=False)
+        if self.location.bucket is not None:
+            self._client().put_object(Bucket=self.location.bucket, Key=file, Body=buffer.getvalue())
+            return
+        # Renommage après écriture ; l'extension provisoire échappe à la liste des fichiers
+        target = Path(file)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        temporary = target.with_name(f"{target.name}.tmp")
+        temporary.write_bytes(buffer.getvalue())
+        os.replace(temporary, target)
+
+    # Fichier d'une partition
+    def _file_of(self, values: Sequence[Any]) -> str:
+        names = [sanitize_shard(value) for value in values]
+        root = Path(self.location.folder).as_posix() if self.location.bucket is None else self.location.folder
+        return "/".join([root, *names]) + _SUFFIX
+
+    # Lecture de la table entière
+    def read(self) -> pd.DataFrame:
+        """Read every row of the table.
+
+        Returns:
+            The rows of all the files.
+
+        Raises:
+            FileNotFoundError: If the table was never written.
+        """
+        files = self.files()
+        if not files:
+            raise FileNotFoundError(f"No file under '{self.location.folder}': the table was never written")
+        return pd.concat([self._load(file) for file in files], ignore_index=True)
+
+    # Écriture idempotente de lignes
+    def upsert(
+        self,
+        df: pd.DataFrame,
+        keys: Sequence[str],
+        *,
+        run_id: Optional[str] = None,
+        commit_message: Optional[str] = None,
+    ) -> int:
+        """Merge rows into the table: a row replaces the one with the same key.
+
+        Args:
+            df: Rows to write (partition columns included).
+            keys: Columns of the natural key.
+            run_id: Workflow identifier, named in the log.
+            commit_message: Description of the write, named in the log.
+
+        Returns:
+            The number of files written.
+        """
+        known = set(self.files())
+        written = 0
+        for values, rows in df.groupby(list(self.location.partition), sort=True):
+            file = self._file_of(values)
+            if file in known:
+                rows = pd.concat([self._load(file), rows], ignore_index=True)
+            rows = rows.drop_duplicates(list(keys), keep="last").sort_values(list(keys))
+            self._save(file, rows)
+            # Deux valeurs normalisées en un même nom partagent leur fichier : la seconde complète la première
+            known.add(file)
+            written += 1
+        logger.info("%s (workflow %s): %d file(s) under %s", commit_message, run_id, written, self.location.folder)
+        return written
+
+
+# Dataset d'une table
+class ParquetTableDataset(AbstractDataset[ParquetTable, ParquetTable]):
+    """Dataset whose data is the handle on one table.
+
+    Args:
+        folder: Folder of the table. The argument is not named ``path``: Kedro
+            rewrites the relative ``path`` of a catalog entry as an absolute
+            path of the project, which is no longer a prefix of the bucket.
+        partition: Columns whose values name the file of a row.
+        bucket: S3 bucket; ``None`` for the local disk.
+        credentials: ``s3`` entry of ``credentials.yml``.
+        metadata: Free metadata, ignored by Kedro.
+
+    Examples:
+        >>> ParquetTableDataset(folder="example/series", partition=["series"]).load().location.partition
+        ('series',)
+    """
+
+    def __init__(
+        self,
+        *,
+        folder: str,
+        partition: Sequence[str],
+        bucket: Optional[str] = None,
+        credentials: Optional[Mapping[str, Any]] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        # Aucune connexion ici : le catalogue s'instancie sans secrets
+        self._location = TableLocation.of({"folder": folder, "partition": partition, "bucket": bucket})
+        self._storage_options = s3_storage_options(credentials)
+        self.metadata = metadata
+
+    # Désignation comparée aux paramètres par `config-check`
+    def designation(self) -> TableLocation:
+        """Return the location of the table, for the checks of the catalog."""
+        return self._location
+
+    # Chargement : poignée sans connexion
+    def load(self) -> ParquetTable:
+        """Return a handle on the table (nothing read)."""
+        return ParquetTable(self._location, self._storage_options)
+
+    # Sauvegarde : vérification d'identité de la poignée
+    def save(self, data: ParquetTable) -> None:
+        """Accept back the handle the node wrote through; nothing is written.
+
+        Args:
+            data: The handle returned by the node.
+
+        Raises:
+            DatasetError: If ``data`` is not a handle on this table.
+        """
+        if not isinstance(data, ParquetTable):
+            raise DatasetError(
+                f"'{self._location.folder}' expects the handle of the table, got {type(data).__name__}: "
+                "write through the handle (upsert in the node) and return it"
+            )
+        if data.location != self._location:
+            raise DatasetError(f"Handle on {data.location} returned for the dataset of {self._location}")
+
+    def _describe(self) -> Dict[str, Any]:
+        """Describe the dataset (location only, never the credentials)."""
+        return {"folder": self._location.folder, "bucket": self._location.bucket}
+
+
+# Fabrique des poignées écrites par les nœuds
+class FileTables:
+    """Factory of the handles the nodes write through.
+
+    A Kedro node cannot receive a dataset it also outputs: it builds the handle
+    of the table it writes from the location given by its parameters.
+
+    Args:
+        storage_options: Connection arguments of the S3 client.
+
+    Examples:
+        >>> FileTables().table(TableLocation("example/series", ("series",))).location.folder
+        'example/series'
+    """
+
+    def __init__(self, storage_options: Optional[Mapping[str, Any]] = None) -> None:
+        self._storage_options = dict(storage_options or {})
+
+    def table(self, location: TableLocation) -> ParquetTable:
+        """Return the handle of the table at ``location`` (nothing read)."""
+        return ParquetTable(location, self._storage_options)
+
+
+# Dataset de la fabrique
+class FileTablesDataset(AbstractDataset[FileTables, None]):
+    """Read-only dataset handing out the :class:`FileTables` factory.
+
+    Args:
+        credentials: ``s3`` entry of ``credentials.yml``.
+        metadata: Free metadata, ignored by Kedro.
+    """
+
+    def __init__(
+        self,
+        *,
+        credentials: Optional[Mapping[str, Any]] = None,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> None:
+        self._storage_options = s3_storage_options(credentials)
+        self.metadata = metadata
+
+    def load(self) -> FileTables:
+        """Return the factory (no connection opened)."""
+        return FileTables(self._storage_options)
+
+    def save(self, data: Any) -> None:
+        """Refuse any write: the factory is an input only.
+
+        Raises:
+            DatasetError: Always.
+        """
+        raise DatasetError("FileTablesDataset is read-only")
+
+    def _describe(self) -> Dict[str, Any]:
+        """Describe the dataset (nothing beyond its type)."""
+        return {}

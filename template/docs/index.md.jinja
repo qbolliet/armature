@@ -1,15 +1,21 @@
 # {{ project_name }}
 
 Backend Kedro de `{{ project_name }}`, construit sur le socle
-[armature]({{ armature_repository }}). Chaque cadence planifiée enchaîne quatre tâches Argo :
+[armature]({{ armature_repository }}). Chaque cadence planifiée enchaîne {{ 'quatre' if ducklake else 'deux' }} tâches Argo :
 
-1. **séries** — {% if use_statflows_downloads %}téléchargement incrémental par statflows (`download_series`){% else %}simulation déterministe des séries (`simulate_series`){% endif %} ;
+1. **séries** — {% if downloads %}téléchargement incrémental par statflows (`download_series`){% else %}simulation déterministe des séries (`simulate_series`){% endif %} ;
 2. **prévisions** — un modèle naïf saisonnier par série, recalculé seulement pour les séries
-   périmées (`fit_forecasts`) ;
+   périmées (`fit_forecasts`){{ ' ;' if ducklake else '.' }}
+{%- if ducklake %}
 3. **publication** — reconstruction du catalogue de service en une transaction
    (`publish_serving`){% if serving_reader %}, lu par le frontend{% endif %} ;
 4. **maintenance** — compaction et nettoyage des catalogues DuckLake, en fin de workflow
    (`maintain_ducklake`).
+{%- else %}
+
+Observations et prévisions sont des tables Parquet : un fichier par série, et par origine pour
+les prévisions.
+{%- endif %}
 
 ## Démarrer
 
@@ -20,8 +26,13 @@ uv sync --all-extras
 uv run pytest
 ```
 
+{% if ducklake -%}
 L'environnement `test` n'utilise ni PostgreSQL ni stockage objet : catalogues DuckLake sur
 fichiers, registres de fraîcheur et MLflow sous `.test-run/`.
+{%- else -%}
+L'environnement `test` n'utilise pas de stockage objet : tables, registres de fraîcheur et
+MLflow sous `.test-run/`.
+{%- endif %}
 
 ## Commandes du projet
 

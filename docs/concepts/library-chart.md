@@ -48,12 +48,26 @@ requises ; leur absence fait échouer le rendu avec un message explicite :
 | `kedroEnv` | environnement Kedro des pods ; choisit `files/dag-<kedroEnv>.yaml` |
 | `labelPrefix` | préfixe des labels et annotations du projet |
 | `argo.version` | version du contrôleur Argo (choisit `schedules` ou `schedule`, avant Argo 3.6) |
-| `postgres.existingSecret` | secret des identifiants PostgreSQL des catalogues DuckLake |
+| `postgres.existingSecret` | secret des identifiants PostgreSQL des catalogues DuckLake (sans objet si `ducklake.enabled` est faux) |
 
 Le reste est réglable : `schedules.*` (fuseau, `suspend`, politique de concurrence,
 surcharge par point d'entrée : `schedules.entryPoints.<nom>.cron`, `suspend`, délais),
 `workflow.*` (parallélisme, TTL, `runMutex` pour exclure deux points d'entrée entre eux,
 paramètres), `env`, `secretEnv`, `mlflow.*`, `preflight.*`.
+
+## Sans DuckLake
+
+Un projet qui n'a pas de catalogue DuckLake le déclare dans ses valeurs :
+
+```yaml
+ducklake:
+  enabled: false
+```
+
+Ni `postgres.existingSecret` ni les variables `PG*` ne sont alors exigés, et le pod de pré-vol
+lance `python -m armature.deploy.preflight`, qui contrôle les variables, MLflow et S3 sans DuckDB ni
+client PostgreSQL. La valeur est vraie par défaut : un chart qui ne la pose pas garde son rendu.
+Elle attend un booléen ; le gabarit, et non le schéma des valeurs, refuse tout autre type.
 
 ## Fichiers recopiés par `armature chart sync`
 

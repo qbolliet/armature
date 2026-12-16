@@ -95,6 +95,7 @@ nav:
       - Publication de service: concepts/serving.md
   - Contrat plateforme: platform-contract.md
   - Guides:
+      - Choisir ses briques: guides/choose-bricks.md
       - Créer un projet: guides/create-project.md
       - Mettre à jour un projet: guides/update-project.md
       - Déclarer le projet dans un dépôt plateforme: guides/declare-platform.md
@@ -117,6 +118,7 @@ nav:
       - armature.deploy: reference/deploy.md
       - armature.methodology: reference/methodology.md
       - armature.parallel: reference/parallel.md
+      - Extras et exécution: reference/extras.md
       - Console armature: reference/cli.md
   - Exemples:
       - Projet d'exemple: example-project.md

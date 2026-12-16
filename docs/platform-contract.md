@@ -15,7 +15,7 @@ moments :
 
 | Besoin | Forme attendue | Valeur du chart backend |
 |---|---|---|
-| Catalogues DuckLake | une base PostgreSQL par catalogue, préfixée par le projet ; un Secret `<préfixe>-postgres-credentials` aux clés `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGADMINUSER` | `postgres.existingSecret` (requis) |
+| Catalogues DuckLake | une base PostgreSQL par catalogue, préfixée par le projet ; un Secret `<préfixe>-postgres-credentials` aux clés `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGADMINUSER` | `postgres.existingSecret` (requis, sauf `ducklake.enabled: false`) |
 | Stockage | un Secret `<préfixe>-s3-credentials` (point d'accès, clés, région) et un préfixe S3 propre au projet | `extraSecretEnvFrom`, `preflight.s3Path` |
 | Suivi | un Secret `<préfixe>-mlflow-credentials` (`MLFLOW_TRACKING_URI` interne, identifiants) ; des expériences MLflow préfixées par le projet | `mlflow.existingSecret` ou `mlflow.url` |
 | Exécution | un contrôleur Argo Workflows (namespacé ou non) de version au moins égale à celle déclarée ; le compte de service du projet | `argo.version` (requis), `serviceAccount.*` |
@@ -26,7 +26,12 @@ Les Secrets entiers nommés par `postgres.existingSecret`, `mlflow.existingSecre
 `extraSecretEnvFrom` sont montés en variables d'environnement des pods (`envFrom`) ;
 `secretEnv` monte une clé précise d'un Secret sous un nom de variable choisi. Le pré-vol exige
 au moins `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `MLFLOW_TRACKING_URI` et chaque variable de
-`secretEnv`.
+`secretEnv`. Un projet sans DuckLake (`ducklake.enabled: false`) n'attend aucun PostgreSQL : les
+variables `PG*` et ce contrôle disparaissent.
+
+Le client S3 des registres de fraîcheur lit `AWS_S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`,
+`AWS_SECRET_ACCESS_KEY` et `AWS_SESSION_TOKEN`. Les quatre doivent exister : avec des clés
+permanentes, le projet pose `AWS_SESSION_TOKEN` vide (`env` des valeurs du chart).
 
 ## Règles
 

@@ -12,18 +12,24 @@ Machine types are declared in ``config/base/argo.yml`` (``machine_types``).
 from typing import Tuple
 
 # Expériences MLflow, préfixées par le projet (ressource partagée du serveur MLflow)
+{%- if ducklake %}
 EXPERIMENT_MAINTENANCE = "experiment.{{ resource_prefix }}-00-maintenance"
+{%- endif %}
 EXPERIMENT_SERIES = "experiment.{{ resource_prefix }}-01-series"
 EXPERIMENT_FORECASTS = "experiment.{{ resource_prefix }}-02-forecasts"
+{%- if ducklake %}
 EXPERIMENT_SERVING = "experiment.{{ resource_prefix }}-03-serving"
+{%- endif %}
 
 # Points d'entrée planifiés : chaque nœud métier est exécuté à chaque cadence
 CADENCES: Tuple[str, ...] = ({% for entry in entry_points %}"{{ entry.name }}", {% endfor %})
 CADENCE_TAGS: Tuple[str, ...] = tuple(f"cadence.{name}" for name in CADENCES)
+{%- if ducklake %}
 
 # Mutex : publication et maintenance jamais concurrentes entre deux workflows
 MUTEX_SERVING = "mutex.{{ resource_prefix }}-serving"
 MUTEX_MAINTENANCE = "mutex.{{ resource_prefix }}-maintenance"
+{%- endif %}
 
 # Types de machine (`machine_types` de `config/base/argo.yml`)
 SMALL = "small"

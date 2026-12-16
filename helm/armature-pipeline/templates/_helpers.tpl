@@ -54,6 +54,8 @@ serviceAccount:
 env: {}
 secretEnv: {}
 extraSecretEnvFrom: []
+ducklake:
+  enabled: true
 postgres:
   existingSecret: ""
   port: "5432"
@@ -106,6 +108,10 @@ Paramètre : valeurs du chart du projet.
 {{- $_ = required "serviceAccount.name : compte de service des pods requis (existant, ou créé si serviceAccount.create)" $values.serviceAccount.name -}}
 {{- $_ = required "kedroEnv : environnement Kedro des pods requis (choisit aussi files/dag-<kedroEnv>.yaml)" $values.kedroEnv -}}
 {{- $_ = required "labelPrefix : préfixe des labels et annotations du projet requis (ex. mon-projet → mon-projet/kedro-env)" $values.labelPrefix -}}
+{{- /* Type contrôlé ici : la chaîne "false" serait vraie, et maintiendrait sans bruit l'exigence de PostgreSQL */ -}}
+{{- if not (and (kindIs "map" $values.ducklake) (kindIs "bool" $values.ducklake.enabled)) -}}
+{{- fail "ducklake.enabled : booléen attendu (false pour un projet sans DuckLake)" -}}
+{{- end -}}
 {{- toYaml $values -}}
 {{- end -}}
 
@@ -244,7 +250,8 @@ Paramètre : dict "context" (contexte préparé) "type" (type de service : postg
 {{/*
 Variables d'environnement issues de secrets (liste `env` d'un conteneur) : variables
 `secretEnv`, PostgreSQL et MLflow découverts quand aucun secret existant n'est nommé, URL
-MLflow explicite. Les références d'un pod de test sont facultatives (`optional`), pour
+MLflow explicite. PostgreSQL porte les catalogues DuckLake : il n'est ni exigé ni découvert
+avec `ducklake.enabled: false`. Les références d'un pod de test sont facultatives (`optional`), pour
 qu'une clé absente soit signalée par le contrôle au lieu de bloquer le démarrage.
 Paramètre : dict "context" (contexte préparé) "optional" (booléen).
 */}}
@@ -254,7 +261,7 @@ Paramètre : dict "context" (contexte préparé) "optional" (booléen).
 {{- range $name, $ref := $values.secretEnv }}
 - {name: {{ $name }}, valueFrom: {secretKeyRef: {name: {{ $ref.secret }}, key: {{ $ref.key }}{{ if $optional }}, optional: true{{ end }}}}}
 {{- end }}
-{{- if not $values.postgres.existingSecret }}
+{{- if and $values.ducklake.enabled (not $values.postgres.existingSecret) }}
 {{- $secret := include "armature-pipeline.discoveredSecret" (dict "context" .context "type" "postgres") }}
 {{- if not $secret }}
 {{- fail "postgres.existingSecret : aucun secret nommé et aucun secret PostgreSQL découvert (onyxia/discovery: postgres, découverte active avec accès au cluster seulement)" }}

@@ -1,4 +1,4 @@
-{%- if use_statflows_downloads -%}
+{%- if downloads -%}
 """Node of the series stage: incremental download by statflows.
 
 The node is a thin wrapper around ``armature.steps.downloads.run_download``:
@@ -68,10 +68,15 @@ from typing import Any, Dict, Mapping
 
 # Socle
 from armature.freshness import FreshnessRegistry, Unit, fingerprint, units_to_compute
+{%- if ducklake %}
 from armature.kedro.datasets import DuckLakeCatalogs
+{%- endif %}
 from armature.kedro.nodes import finish_step, force_spec, node_reporting, run_id
 
 # Modules du package
+{%- if not ducklake %}
+from {{ package_name }}.files import FileTables
+{%- endif %}
 from {{ package_name }}.freshness_scope import SCOPE_FILTERS
 from {{ package_name }}.locations import location
 from {{ package_name }}.reporting import SECTIONS
@@ -83,7 +88,7 @@ NODE = "simulate_series"
 
 # Nœud : simulation des séries
 def simulate_series_node(
-    catalogs: DuckLakeCatalogs,
+    {{ 'catalogs: DuckLakeCatalogs' if ducklake else 'tables: FileTables' }},
     registry: FreshnessRegistry,
     series: Mapping[str, Any],
     runtime: Mapping[str, Any],
@@ -92,7 +97,7 @@ def simulate_series_node(
     """Simulate the stale series and write them into the observations table.
 
     Args:
-        catalogs: Factory of the written handles (``ducklake.catalogs``).
+        {{ 'catalogs: Factory of the written handles (``ducklake.catalogs``)' if ducklake else 'tables: Factory of the written handles (``files.tables``)' }}.
         registry: Freshness registry of the series (``state.series``).
         series: The ``series`` parameters (``LOCATION``, ``SIMULATION``).
         runtime: ``runtime`` parameters (forcing).
@@ -112,7 +117,7 @@ def simulate_series_node(
     plans = units_to_compute(
         planned, registry, {}, requested, force_spec(runtime, scope_filters=SCOPE_FILTERS), step=STEP,
     )
-    table = catalogs.table(location(series))
+    table = {{ 'catalogs' if ducklake else 'tables' }}.table(location(series))
     result = simulate_series(plans, table, registry, params=series, requested=requested, run_id=run_id())
     return finish_step(result, registry, outputs={"table": table}, reporting=reporting)
 {%- endif %}

@@ -8,13 +8,15 @@ image:
 argo:
   # Version du contrôleur Argo Workflows du cluster
   version: "3.6"
+{%- if ducklake %}
 postgres:
   existingSecret: {{ resource_prefix }}-postgres-credentials
+{%- endif %}
 mlflow:
   existingSecret: {{ resource_prefix }}-mlflow-credentials
 extraSecretEnvFrom:
   - {{ resource_prefix }}-s3-credentials
-{%- if use_statflows_downloads %}
+{%- if downloads %}
   - {{ resource_prefix }}-api-credentials
 {%- endif %}
 preflight:
