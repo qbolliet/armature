@@ -10,3 +10,5 @@
 
 ::: armature.deploy.chart
 
+::: armature.deploy.preflight
+

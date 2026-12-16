@@ -5,14 +5,15 @@ Ce fichier guide Claude Code (claude.ai/code) dans ce dépôt.
 ## Présentation
 
 `armature` est le squelette de mise en production du **backend** des pipelines Kedro :
-registres de fraîcheur, accès DuckLake, suivi MLflow jamais bloquant et rapports de run,
-verrou méthodologique, rendu Argo Workflows, chart Helm bibliothèque, maintenance,
-publication de service, commandes `kedro <namespace> …`, workflows GitHub réutilisables et
-plugin mkdocs. Les projets l'importent ; il n'importe aucun projet.
+registres de fraîcheur, suivi MLflow jamais bloquant et rapports de run, verrou
+méthodologique, rendu Argo Workflows, chart Helm bibliothèque, commandes
+`kedro <namespace> …`, workflows GitHub réutilisables et plugin mkdocs. Deux extras y ajoutent
+DuckLake (tables, curseurs, publication de service, maintenance) et le téléchargement par
+statflows. Les projets l'importent ; il n'importe aucun projet.
 
 | Chemin | Contenu |
 |---|---|
-| `armature/` | le paquet (`ducklake`, `freshness`, `tracking`, `steps`, `serving`, `kedro`, `deploy`, `methodology`, `parallel`, `docs_site`, `chart_files`, `cli`) |
+| `armature/` | le paquet (`freshness`, `tracking`, `steps`, `kedro`, `deploy`, `methodology`, `parallel`, `docs_site`, `chart_files`, `cli`, `extras`, `runtime` ; extra `ducklake` : `ducklake`, `serving`) |
 | `helm/armature-pipeline/` | chart Helm bibliothèque, versionné avec le paquet |
 | `helm/tests/example/` | chart backend d'exemple, rendu et validé par la CI |
 | `tests/` | suite de tests, projet Kedro jouet compris |
@@ -20,6 +21,27 @@ plugin mkdocs. Les projets l'importent ; il n'importe aucun projet.
 | `.github/workflows/` | workflows réutilisables (`reusable-*.yml`) et CI du dépôt |
 | `copier.yml`, `template/` | template copier d'un projet backend (ce que le projet modifie) |
 | `examples/forecast-toy/` | projet généré par le template, avec ses fichiers d'amorçage |
+
+## Cœur et extras
+
+| Brique | Modules |
+|---|---|
+| cœur | tout le reste, dont `freshness` (registres et leur stockage JSON), `kedro.registry_dataset`, `deploy.preflight` |
+| extra `ducklake` | `ducklake`, `serving`, `steps.{serving,maintenance}`, `kedro.datasets`, `kedro.pipelines.maintenance` |
+| extra `downloads` (inclut `ducklake`) | `steps.downloads`, `kedro.client_dataset` |
+
+- Le cœur n'importe ni ces modules, ni `dt_ducklake_manager`, ni `statflows` : contrat
+  `core-without-extras` de `.importlinter`, dont la liste de modules est à compléter quand un
+  module du cœur est ajouté (`tests/test_extras.py` échoue sinon), et job de CI « Cœur sans
+  extra ».
+- Un import de paquet d'extra se fait à l'usage, sous `with requires_extra("<extra>"):`
+  (`armature/extras.py`) : l'erreur nomme l'extra à installer.
+- DuckLake ou rien : aucune abstraction de base de données dans le cœur. Un projet sans
+  DuckLake écrit ses propres tables.
+- Le format des registres de fraîcheur (chemins, texte JSON, `sanitize_shard`) est un contrat
+  avec les projets en production : `tests/golden/registries/` n'est jamais régénéré.
+- Les variables d'environnement lues par `armature` forment un contrat relevé par les projets :
+  celles de S3 se lisent par `freshness.storage.S3_ENVIRONMENT`.
 
 ## Règle « aucun nom de domaine »
 
@@ -51,10 +73,10 @@ sa motivation et les valeurs attendues à l'endroit où elles servent.
 | Périmètre du forçage ponctuel | `ScopeFilter(name, dimensions, by_prefix)` ; clé `FORCE_SCOPE.<NAME>` des paramètres d'exécution |
 | Pas d'une unité suivie | `node_unit_runs(tracker, unit_step=…)` ; dans le catalogue, `unit_step: <module>.<fonction>` du dataset `mlflow.metrics.{node}` |
 | Verrou méthodologique | `MethodologyLock(path, sources={nom: ("paquet.module[::Objet]", …)}, command=…)` |
-| Contrôle catalogue / paramètres | `expected_datasets(params)` et `extra_checks(params, config)` fournis par le projet |
+| Contrôle catalogue / paramètres | `expected_datasets(params)` et `extra_checks(params, config)` fournis par le projet ; un dataset du projet se compare par sa méthode `designation()` |
 | Invalidation des empreintes | `Invalidation(steps=(InvalidableStep(name, dimensions, names), …), scope_filters, qualifiers)` |
 | Site de documentation | pages du projet et pages injectées par le plugin mkdocs `armature` |
-| Chart backend | dépendance `armature-pipeline`, gabarits d'une ligne `(dict "root" $ "values" .Values "dag" …)`, copies tenues par `armature chart sync` |
+| Chart backend | dépendance `armature-pipeline`, gabarits d'une ligne `(dict "root" $ "values" .Values "dag" …)`, copies tenues par `armature chart sync` ; `ducklake.enabled: false` sans DuckLake |
 | Frontend | **aucun** : chart applicatif du projet ou frontend mutualisé de la plateforme |
 
 ## Template et exemple
@@ -66,6 +88,9 @@ sa motivation et les valeurs attendues à l'endroit où elles servent.
   se reporte par `UPDATE_EXAMPLE=1 uv run pytest tests/template/test_example_freshness.py`,
   puis les commandes d'amorçage dans l'exemple (`uv lock`, `render-argo`, `chart sync`,
   `methodology check`).
+- Les questions `storage` (`ducklake` ou `none`) et `downloads` (posée avec DuckLake) fixent les
+  extras et les fichiers générés ; la variable calculée `ducklake` les conditionne. Toute
+  modification vaut pour chaque cas d'`ANSWER_SETS`, dont `files` (sans DuckLake).
 - Les noms de sources réelles ne figurent que dans la page `docs/examples/gdp-forecast.md`,
   hors alias de fournisseur de statflows (question `statflows_provider` du template).
 
@@ -90,6 +115,8 @@ sa motivation et les valeurs attendues à l'endroit où elles servent.
 ## Tests
 
 - `uv run pytest` lance toute la suite, tests de bout en bout (`slow`) compris.
+- Marqueurs `ducklake` et `downloads` : tests qui exigent l'extra, ignorés sans lui. Les tests
+  qui utilisent une fixture DuckLake sont marqués d'office par `tests/conftest.py`.
 - Pas d'`__init__.py` à la racine de `tests/` (mode d'import *prepend*) : noms de fichiers de
   test uniques dans tout `tests/`, aides partagées importées par `from conftest import …`.
 - Les fixtures communes vivent dans `tests/conftest.py` (catalogues DuckLake sur fichiers,
@@ -111,6 +138,12 @@ uv run mkdocs build --strict
 helm lint helm/armature-pipeline && helm dependency build helm/tests/example && helm lint helm/tests/example
 uv run pytest -m template   # si `copier.yml`, `template/` ou le socle utilisé par les projets change
 ```
+
+## Versions des charts
+
+Une étiquette `vX.Y.Z` ne publie que des charts de version `X.Y.Z` (garde de `charts.yml` et de
+`reusable-helm.yml`, au bloc `run` identique). Une étiquette n'est jamais réutilisée : une
+republication est une nouvelle version.
 
 ## Git
 

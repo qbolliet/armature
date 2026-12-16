@@ -43,7 +43,9 @@ Un pipeline applique des règles déterministes (éligibilité, classement, cont
 Contrôles du rapport de run : entités évaluées > 0 (erreur), part d'entités en échec d'une
 règle bloquante, variation de la part d'entités éligibles d'une exécution à l'autre (alerte).
 
-La publication de service expose le résultat par entité et l'historique des décisions ; un
+Des règles appliquées à des fichiers, sans consultation en SQL, se passent de DuckLake
+(`storage: none`, voir [Choisir ses briques](choose-bricks.md)). Avec DuckLake, la publication de
+service expose le résultat par entité et l'historique des décisions ; un
 frontend de consultation lit le catalogue de service avec le rôle `<préfixe>_reader`.
 
 ## Voir aussi
