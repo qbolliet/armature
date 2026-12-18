@@ -21,6 +21,11 @@ The project may also give a **prelude**, SQL statements run in the same
 session before the transaction of the tables (typically session-scoped
 ``CREATE MACRO`` definitions used by the templates).
 
+Next to the flat tables, which remain the default, the project may declare
+**datasets at the data contract** (``DATASETS``, see
+:mod:`armature.serving.dataset`): one self-described schema each, published
+and audited in the same transaction.
+
 Rendering is pure and testable without a connection (:func:`render_context`,
 :func:`render_sql`, :func:`build_table_specs`). No environment variable and no
 YAML path are read here.
@@ -35,7 +40,7 @@ from string import Template
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 # Modules du package
-from armature.serving import ServingCatalog, ServingTableSpec
+from armature.serving import ServingCatalog, ServingTableSpec, build_dataset_specs
 from armature.steps.result import StepResult, capturing
 
 # Logger
@@ -320,8 +325,9 @@ def publish_serving(
     years: Optional[Sequence[int]] = None,
     quality_queries: Optional[Mapping[str, str]] = None,
     tracker: Any = None,
+    datasets: Optional[Mapping[str, Mapping[str, Any]]] = None,
 ) -> StepResult:
-    """Publish the served tables in one transaction and report the outcome.
+    """Publish the served tables and datasets in one transaction and report the outcome.
 
     Inside one session of ``catalog``: the existing source tables are listed,
     the context is resolved (a factory is called here, so that an error while
@@ -344,15 +350,21 @@ def publish_serving(
         quality_queries: Metric name -> scalar SQL template evaluated after
             publication (see :func:`quality_metrics`).
         tracker: Run tracker receiving the metrics; inert by default.
+        datasets: Datasets at the data contract: schema -> declaration
+            (``SQL`` template or ``SOURCE`` flat table, ``PRIMARY_KEY``,
+            ``COLUMNS``, ``LABEL``, ``DESCRIPTION``, ``SOURCE_LABEL``; see
+            :mod:`armature.serving.dataset`); none by default.
 
     Returns:
-        Step result, one unit per declared table: ``failures`` (table or
-        ``"publication"`` -> message), ``metrics`` (per-table statistics,
-        quality metrics, ``serving/mode_full``, ``serving/missing_sources``,
+        Step result, one unit per declared table and dataset: ``failures``
+        (table, dataset or ``"publication"`` -> message), ``metrics``
+        (per-table and per-dataset statistics, quality metrics,
+        ``serving/mode_full``, ``serving/missing_sources``,
         ``serving/n_failures``), and the outputs ``mode``, ``tables``
-        (published names), ``rows`` (per table) and ``missing_sources``, all
+        (published names), ``rows`` (per table), ``datasets`` (published
+        names), ``dataset_rows`` (per dataset) and ``missing_sources``, all
         readable by key (``result["rows"]``). A failure does not raise: the
-        whole publication was rolled back (no table succeeded) and the caller
+        whole publication was rolled back (nothing succeeded) and the caller
         decides (:meth:`StepResult.raise_if_failed`).
 
     Examples:
@@ -379,6 +391,7 @@ def publish_serving(
         "metrics": {},
     }
     quality: Dict[str, float] = {}
+    dataset_stats: Dict[str, Any] = {}
 
     try:
         with catalog.connect() as conn:
@@ -394,12 +407,15 @@ def publish_serving(
                 )
             result["missing_sources"] = missing
             specs = build_table_specs(tables, variables)
+            dataset_specs = build_dataset_specs(datasets, variables, _flat_table_sql(catalog))
             stats = catalog.publish(
                 specs,
                 mode,
                 years=years,
                 prelude=resolved.prelude,
                 conn=conn,
+                datasets=dataset_specs,
+                dataset_stats=dataset_stats,
             )
             # Métriques de qualité, sur l'état validé (indicatives : un échec n'annule rien)
             try:
@@ -409,11 +425,11 @@ def publish_serving(
     except ServingPublicationError as exc:
         logger.error(f"Publication annulée : {exc}")
         result["failures"][exc.table or "publication"] = str(exc)[:1000]
-        stats = {}
+        stats, dataset_stats = {}, {}
     except Exception as exc:  # connexion, rendu : rien n'a été écrit
         logger.error(f"Publication impossible : {exc}")
         result["failures"]["publication"] = str(exc)[:1000]
-        stats = {}
+        stats, dataset_stats = {}, {}
 
     # Rapport et métriques (y compris en échec : le run porte son rapport)
     metrics: Dict[str, float] = {}
@@ -421,6 +437,8 @@ def publish_serving(
         result["tables"].append(name)
         result["rows"][name] = table_stats.rows
         metrics.update(table_stats.to_metrics(name))
+    for name, stats_of_dataset in dataset_stats.items():
+        metrics.update(stats_of_dataset.to_metrics(name))
     metrics.update(quality)
     # 1 si toutes les tables ont été recréées (mode full demandé ou repli), 0 sinon
     metrics["serving/mode_full"] = float(
@@ -430,13 +448,13 @@ def publish_serving(
     metrics["serving/n_failures"] = float(len(result["failures"]))
     result["metrics"] = metrics
     tracker.log_metrics(metrics)
-    planned = len(tables)
+    planned = len(tables) + len(datasets or {})
     failed = len(result["failures"])
     return StepResult(
         step="serving",
         n_units_planned=planned,
         # Publication atomique : une panne annule toutes les tables
-        n_units_succeeded=0 if failed else len(result["tables"]),
+        n_units_succeeded=0 if failed else len(result["tables"]) + len(dataset_stats),
         failures=result["failures"],
         metrics=metrics,
         artifacts=dict(tracker.tables),
@@ -444,11 +462,22 @@ def publish_serving(
             "mode": mode,
             "missing_sources": ",".join(result["missing_sources"]),
         },
-        units_label=f"{planned} tables (mode {mode})",
+        units_label=(
+            f"{len(tables)} tables (mode {mode})"
+            + (f", {len(datasets)} datasets" if datasets else "")
+        ),
         outputs={
             "mode": mode,
             "tables": result["tables"],
             "rows": result["rows"],
+            "datasets": list(dataset_stats),
+            "dataset_rows": {name: value.rows for name, value in dataset_stats.items()},
             "missing_sources": result["missing_sources"],
         },
     )
+
+
+# Fonction de lecture d'une table plate de la publication
+def _flat_table_sql(catalog: ServingCatalog) -> Callable[[str], str]:
+    """Return the function giving the query that reads a flat table of the publication."""
+    return lambda table: f"SELECT * FROM {catalog.qualified_name(checked_identifier(table, 'table name'))}"
