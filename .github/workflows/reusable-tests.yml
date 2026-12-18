@@ -1,7 +1,8 @@
 name: reusable-tests
 
 # Tests d'un projet construit sur armature : synchronisation de l'environnement (uv.lock),
-# contrats d'import, pytest, données du DAG Argo et copies du socle dans les charts à jour.
+# contrats d'import, pytest, données du DAG Argo et copies du socle dans les charts à jour,
+# fragment du dépôt plateforme conforme au contrat (et bloc d'exposition à jour, s'il existe).
 #
 # Appel depuis un autre dépôt (épinglé sur un tag d'armature) :
 #
@@ -14,6 +15,7 @@ name: reusable-tests
 #         uv-args: --group dev --extra mlflow
 #         kedro-namespace: <namespace>
 #         chart-sync: helm/<projet>-pipeline
+#         platform-fragment: deploy/platform
 #       secrets: inherit
 #
 # Le workflow ne déclare aucune permission : il hérite du jeton de l'appelant, qui doit
@@ -50,6 +52,14 @@ on:
         description: Charts backend dont les copies du socle sont contrôlées (`armature chart sync --check`), séparés par des espaces
         type: string
         default: ""
+      platform-fragment:
+        description: Fragment du dépôt plateforme contrôlé (`armature platform check`) ; vide = sans contrôle
+        type: string
+        default: ""
+      api-fragment:
+        description: Bloc d'exposition du fragment à jour des paramètres (`kedro <namespace> api-fragment --check`)
+        type: boolean
+        default: false
 
 jobs:
   tests:
@@ -87,3 +97,10 @@ jobs:
           for chart in $CHARTS; do
             uv run armature chart sync --check "$chart"
           done
+
+      # Fragment copiable tel quel dans un dépôt plateforme : schéma versionné du contrat
+      - if: inputs.platform-fragment != ''
+        run: uv run armature platform check "${{ inputs.platform-fragment }}"
+
+      - if: inputs.kedro-namespace != '' && inputs.api-fragment
+        run: uv run kedro "${{ inputs.kedro-namespace }}" api-fragment --check

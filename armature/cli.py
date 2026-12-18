@@ -6,7 +6,10 @@ Commands that act on the files of a project rather than on a Kedro session:
   of a project the files shipped by armature (pre-flight script, values
   schema); ``--check`` only reports stale copies (exit code 1);
 * ``armature docs build`` — builds the documentation site with mkdocs and the
-  ``armature`` plugin (generated pages injected, never written into ``docs/``).
+  ``armature`` plugin (generated pages injected, never written into ``docs/``);
+* ``armature platform check [FRAGMENT]`` — checks the fragment of a platform
+  repository (``deploy/platform/``) against the versioned schema of the
+  contract and its rendering rules (exit code 1 on any error).
 
 The Kedro commands of a project (``kedro <namespace> …``) are built by
 :mod:`armature.kedro.cli`.
@@ -100,6 +103,39 @@ def docs_build(config_file: Path, strict: bool) -> None:
     click.echo(f"Site built from {config_file}.")
 
 
+# Groupe des commandes du dépôt plateforme
+@cli.group(name="platform")
+def platform() -> None:
+    """Fragment of a platform repository (deploy/platform/)."""
+
+
+# Commande de contrôle d'un fragment
+@platform.command(name="check")
+@click.argument(
+    "fragment", required=False, default="deploy/platform",
+    type=click.Path(file_okay=False, path_type=Path),
+)
+def platform_check(fragment: Path) -> None:
+    """Check that FRAGMENT can be copied as is into a platform repository.
+
+    FRAGMENT (deploy/platform by default) holds project.yaml and its value
+    files. The check applies the schema of its contract version, shipped with
+    armature, then the rules the platform only enforces at rendering: closed
+    list of ${...} variables, only in instanceValues and api; value files
+    present and cited; databases owned by declared roles; exposed catalogs on
+    declared databases; unique releases, hosts and databases.
+
+    Raises:
+        click.ClickException: If the fragment holds at least one error.
+    """
+    from armature.deploy.platform import fragment_errors
+
+    errors = fragment_errors(fragment)
+    if errors:
+        raise click.ClickException(f"{len(errors)} error(s) in {fragment}:\n  " + "\n  ".join(errors))
+    click.echo(f"{fragment}: conforms to the platform contract.")
+
+
 # Point d'entrée de la console
 def main(args: Optional[Sequence[str]] = None) -> None:
     """Run the ``armature`` console.
@@ -110,6 +146,6 @@ def main(args: Optional[Sequence[str]] = None) -> None:
     Examples:
         >>> from click.testing import CliRunner
         >>> sorted(cli.commands)
-        ['chart', 'docs']
+        ['chart', 'docs', 'platform']
     """
     cli.main(args=list(sys.argv[1:] if args is None else args), prog_name="armature")
