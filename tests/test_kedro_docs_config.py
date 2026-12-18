@@ -112,4 +112,4 @@ def test_the_introduction_names_the_project_command_and_source(tmp_path: Path) -
     _write(tmp_path, "parameters_x.yml", "x:\n  # Seuil\n  limit: 3\n")
     page = build_configuration_page(tmp_path, source_label="conf/base", command=COMMAND)
     assert "`conf/base`" in page and f"`{COMMAND}`" in page
-    assert "demo" not in page and "cloud" not in page
+    assert "staging" not in page and "cloud" not in page

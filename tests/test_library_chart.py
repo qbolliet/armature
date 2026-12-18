@@ -122,10 +122,18 @@ def test_toy_chart_renders_without_cluster(tree: Path) -> None:
 
 
 def test_neutral_defaults_name_nothing(tree: Path) -> None:
-    """Aucun nom absent des valeurs du projet n'apparaît dans le rendu (défauts neutres)."""
+    """Aucun nom absent des valeurs du projet n'apparaît dans le rendu (défauts neutres).
+
+    Tout préfixe d'hôte du rendu (registre d'image, préfixe d'annotation, adresse) vient des
+    valeurs du projet jouet (``example.org``) ou d'une API Kubernetes standard : le chart
+    bibliothèque n'impose ni registre, ni plateforme, ni domaine.
+    """
+    import re
+
     rendered = _template(tree).stdout
-    for word in ("trade", "onyxia", "comtrade"):
-        assert word not in rendered.lower()
+    hosts = set(re.findall(r"\b((?:[a-z0-9-]+\.)+[a-z]{2,})/", rendered.lower()))
+    standard = ("example.org", "kubernetes.io", "k8s.io", "helm.sh", "argoproj.io")
+    assert hosts and not [host for host in hosts if not host.endswith(standard)], hosts
 
 
 @pytest.mark.parametrize(

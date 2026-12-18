@@ -370,12 +370,12 @@ tracking:
     # Surcharge sans effet : même valeur que la base
     "cloud/parameters_runtime.yml": "runtime:\n  N_JOBS: 0\n",
     # Surcharge partielle d'un bloc et remplacement d'une liste
-    "demo/parameters_model.yml": """\
+    "staging/parameters_model.yml": """\
 model:
-  LOCATION: {dbname: demo_model}
+  LOCATION: {dbname: staging_model}
   REGIONS: [north]
 """,
-    "demo/parameters_serving.yml": "serving:\n  SCHEMA: demo_dashboard\n",
+    "staging/parameters_serving.yml": "serving:\n  SCHEMA: staging_published\n",
 }
 
 
@@ -386,7 +386,7 @@ def config_project(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     Le projet déclare ses réglages par ``project_settings`` (fusion « soft »,
     résolveurs ``configtoy.env`` et ``configtoy.test_root``), sa source de
     configuration ``conf/`` et les environnements ``base``, ``local``, ``cloud`` et
-    ``demo``. Son dossier est placé sur ``sys.path`` le temps de la session de tests.
+    ``staging``. Son dossier est placé sur ``sys.path`` le temps de la session de tests.
 
     Returns:
         Le nom du paquet du projet, à passer en ``package=`` aux fonctions de
@@ -481,7 +481,8 @@ TEMPLATE_PATHS = ("copier.yml", "template")
 # Identité des commits des dépôts temporaires (aucune configuration git globale requise)
 GIT_IDENTITY = ["-c", "user.name=armature-tests", "-c", "user.email=tests@example.org", "-c", "commit.gpgsign=false"]
 
-# Jeux de réponses du smoke : stockage, cadences, téléchargements et lecteur du service variés
+# Jeux de réponses du smoke : stockage, cadences, téléchargements, lecteur du service et
+# exposition à l'API variés
 ANSWER_SETS: Dict[str, Dict[str, Any]] = {
     # Mensuel, séries simulées, aucun lecteur du service
     "monthly": {
@@ -505,6 +506,12 @@ ANSWER_SETS: Dict[str, Dict[str, Any]] = {
             {"name": "monthly", "cron": "0 6 5 * *"},
             {"name": "quarterly", "cron": "0 6 10 1,4,7,10 *"},
         ],
+    },
+    # Mensuel, séries simulées, catalogue de service exposé à l'API de lecture d'une plateforme
+    "exposure": {
+        "project_name": "smoke-exposure",
+        "api_exposure": True,
+        "entry_points": [{"name": "monthly", "cron": "0 6 5 * *"}],
     },
     # Mensuel, séries simulées, tables Parquet : ni DuckLake, ni PostgreSQL
     "files": {

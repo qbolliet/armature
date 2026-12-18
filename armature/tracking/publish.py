@@ -134,7 +134,7 @@ def run_metrics(context: Mapping[str, Any]) -> Dict[str, float]:
         ``run/duration_seconds`` and ``run/peak_memory_mb`` when known.
 
     Examples:
-        >>> run_metrics({"duration_s": 12.5, "env": "demo"})
+        >>> run_metrics({"duration_s": 12.5, "env": "staging"})
         {'run/duration_seconds': 12.5}
     """
     metrics: Dict[str, float] = {}

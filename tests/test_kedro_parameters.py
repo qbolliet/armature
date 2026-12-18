@@ -36,9 +36,9 @@ def test_environment_defaults_to_kedro_env_then_local(
 ) -> None:
     monkeypatch.delenv("KEDRO_ENV", raising=False)
     assert resolve_env(package=config_project) == "local"
-    monkeypatch.setenv("KEDRO_ENV", "demo")
-    assert resolve_env(package=config_project) == "demo"
-    assert load_parameters(package=config_project)["serving"]["SCHEMA"] == "demo_dashboard"
+    monkeypatch.setenv("KEDRO_ENV", "staging")
+    assert resolve_env(package=config_project) == "staging"
+    assert load_parameters(package=config_project)["serving"]["SCHEMA"] == "staging_published"
     assert resolve_env("base", config_project) == "base"
 
 
@@ -56,15 +56,15 @@ def test_loaded_parameters_are_independent_copies(config_project: str) -> None:
     assert load_parameters("base", config_project)["runtime"]["WEEKLY_DAY"] == 5
 
 
-def test_demo_merge_is_recursive_and_replaces_lists(config_project: str) -> None:
+def test_staging_merge_is_recursive_and_replaces_lists(config_project: str) -> None:
     """Surcharge partielle d'un bloc : clés non surchargées conservées, listes remplacées."""
-    base, demo = load_parameters("base", config_project), load_parameters("demo", config_project)
+    base, staging = load_parameters("base", config_project), load_parameters("staging", config_project)
     # Clé surchargée et voisine conservée
-    assert demo["model"]["LOCATION"]["dbname"] == "demo_model"
-    assert demo["model"]["LOCATION"]["schema"] == base["model"]["LOCATION"]["schema"] == "scores"
+    assert staging["model"]["LOCATION"]["dbname"] == "staging_model"
+    assert staging["model"]["LOCATION"]["schema"] == base["model"]["LOCATION"]["schema"] == "scores"
     # Liste remplacée en entier
     assert base["model"]["REGIONS"] == ["north", "south", "east"]
-    assert demo["model"]["REGIONS"] == ["north"]
+    assert staging["model"]["REGIONS"] == ["north"]
 
 
 def test_credentials_are_resolved_from_the_environment(
