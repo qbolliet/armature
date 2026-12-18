@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.4.0](https://github.com/qbolliet/armature/compare/v0.3.0...v0.4.0) (2026-12-18)
+
+
+### ⚠ BREAKING CHANGES
+
+* **template:** the five deploy/platform manifests are replaced by project.yaml and values/cloud.yaml.
+
+### Features
+
+* **config:** read the S3 bucket and endpoint at deployment ([28b6444](https://github.com/qbolliet/armature/commit/28b6444e34b6d5c0714bcb0d7af9fe1b5ce1cd59))
+* **deploy:** check a project declaration against the platform contract ([3aa74dd](https://github.com/qbolliet/armature/commit/3aa74dd0e120ea9ff5bb664939a1d76036043234))
+* **serving:** publish datasets at the data contract next to flat tables ([1bbdcea](https://github.com/qbolliet/armature/commit/1bbdcea3d0bc2b57a12a41efd24527dcdbeebca5))
+* **template:** declare projects with the platform contract and optional API exposure ([2dd548f](https://github.com/qbolliet/armature/commit/2dd548faac577574112ce657f38e68df16e617a4))
+
+
+### Documentation
+
+* document the platform contract, deployment without it and result exposure ([c87baeb](https://github.com/qbolliet/armature/commit/c87baeb32f99303dd6cc65b0165e07d50ed75c7b))
+
 ## [0.3.0](https://github.com/qbolliet/armature/compare/v0.2.0...v0.3.0) (2026-12-16)
 
 
