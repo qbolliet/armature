@@ -64,5 +64,8 @@ Puis régénérer les fichiers rendus (commandes d'amorçage) et relire le diff.
 
 ## Déployer
 
-`deploy/platform/` est le fragment à reporter dans le dépôt plateforme (Application ArgoCD,
-valeurs d'environnement{{ ', bases et rôles PostgreSQL' if ducklake }}, Secrets attendus) : voir son `README.md`.
+`deploy/platform/` déclare le backend à un dépôt plateforme, où il se copie sans modification
+(composant, environnement `cloud`{{ ', bases et rôles PostgreSQL' if ducklake }}, Secrets attendus{{ ', exposition du catalogue de service' if api_exposure }}) :
+voir son `README.md`. `uv run armature platform check` le contrôle. Sans plateforme, le chart
+`helm/{{ chart_name }}` s'installe aussi par Helm ou par une autre Application ArgoCD, avec
+ses valeurs par défaut complétées par celles de l'instance (image, bucket, point d'accès S3).

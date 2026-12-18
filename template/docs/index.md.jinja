@@ -8,7 +8,7 @@ Backend Kedro de `{{ project_name }}`, construit sur le socle
    périmées (`fit_forecasts`){{ ' ;' if ducklake else '.' }}
 {%- if ducklake %}
 3. **publication** — reconstruction du catalogue de service en une transaction
-   (`publish_serving`){% if serving_reader %}, lu par le frontend{% endif %} ;
+   (`publish_serving`){% if api_exposure %}, tables plates et jeux au contrat de données{% endif %}{% if serving_reader %}, lu par le frontend{% endif %}{% if api_exposure %}{{ ' et' if serving_reader else ',' }} exposé à l'API de lecture de la plateforme{% endif %} ;
 4. **maintenance** — compaction et nettoyage des catalogues DuckLake, en fin de workflow
    (`maintain_ducklake`).
 {%- else %}

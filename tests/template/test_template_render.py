@@ -3,7 +3,8 @@
 Chaque jeu de réponses du smoke est rendu depuis un instantané du template de l'arbre de
 travail. Le projet généré ne contient que le backend (aucun frontend, aucune page générique
 du site) : YAML et TOML se lisent, le Python compile, et les fichiers propres à DuckLake, aux
-téléchargements ou au lecteur du service n'apparaissent qu'avec leur réponse. Les
+téléchargements, au lecteur du service ou à l'exposition n'apparaissent qu'avec leur réponse,
+et le fragment du dépôt plateforme suit le contrat. Les
 validateurs refusent un nom de paquet, un cron ou une combinaison de briques invalide.
 """
 
@@ -81,16 +82,89 @@ def test_optional_files_follow_the_answers(rendered) -> None:
     assert (project / "tests" / "fakes.py").exists() is downloads
     catalog = yaml.safe_load((project / "config" / "base" / "catalog.yml").read_text(encoding="utf-8"))
     assert ("clients.series" in catalog) is downloads and ("state.series" in catalog) is not downloads
-    secrets = (project / "deploy" / "platform" / "external-secrets.yaml").read_text(encoding="utf-8")
-    assert ("-api-credentials" in secrets) is downloads and ("-postgres-credentials" in secrets) is ducklake
-    # Briques DuckLake : bases, rôles, publication de service et maintenance
-    for path in ("deploy/platform/databases.yaml", "deploy/platform/roles.yaml", f"{package}/pipelines/serving/nodes.py",
-                 "config/base/parameters_serving.yml", "config/base/parameters_maintenance.yml"):
+    # Briques DuckLake : publication de service et maintenance
+    for path in (f"{package}/pipelines/serving/nodes.py", "config/base/parameters_serving.yml",
+                 "config/base/parameters_maintenance.yml"):
         assert (project / path).exists() is ducklake, path
     assert (project / package / "files.py").exists() is not ducklake
-    if ducklake:
-        roles = (project / "deploy" / "platform" / "roles.yaml").read_text(encoding="utf-8")
-        assert ("_reader" in roles) is answers.get("serving_reader", False)
+
+
+def test_platform_fragment_follows_the_contract(rendered) -> None:
+    from armature.deploy.platform import fragment_errors
+
+    answers, project, _ = rendered
+    ducklake = answers.get("storage", "ducklake") == "ducklake"
+    exposure = answers.get("api_exposure", False)
+    fragment = project / "deploy" / "platform"
+    assert sorted(path.relative_to(fragment).as_posix() for path in fragment.rglob("*") if path.is_file()) == [
+        "README.md", "project.yaml", "values/cloud.yaml"]
+    assert fragment_errors(fragment) == []
+    declaration = yaml.safe_load((fragment / "project.yaml").read_text(encoding="utf-8"))
+    prefix = answers["project_name"].replace("-", "_")
+    cloud = declaration["environments"]["cloud"]
+    assert ("postgresql" in declaration["components"]["pipeline"]["requires"]) is ducklake
+    assert [database["name"] for database in cloud.get("databases", [])] == (
+        [f"{prefix}_{name}" for name in ("series", "forecasts", "serving")] if ducklake else [])
+    roles = {role["name"]: role["access"] for role in declaration.get("roles", [])}
+    reader = answers.get("serving_reader", False) or exposure
+    assert roles == ({f"{prefix}_writer": "owner", **({f"{prefix}_reader": "read"} if reader else {})} if ducklake else {})
+    secrets = {secret["name"] for secret in declaration["secrets"]}
+    assert (f"{answers['project_name']}-postgres-credentials" in secrets) is ducklake
+    # Exposition : bloc, jeu d'exemple et commande, sinon aucune trace hors des réponses
+    assert ("api" in cloud) is exposure
+    if exposure:
+        assert cloud["api"]["catalogs"] == {f"{prefix}_serving": {
+            "database": f"{prefix}_serving",
+            "dataPath": f"s3://${{s3.bucket}}/{answers['project_name']}/datasets/serving/",
+            "schemas": ["forecasts_by_series"],
+            "postgres": {"existingSecret": f"{answers['project_name']}-reader-password",
+                         "userKey": "username", "passwordKey": "password"},
+        }}
+
+
+# Style YAML d'un dépôt plateforme (yamllint strict) : la déclaration y est copiée sans
+# retouche, une alerte de style y ferait échouer la CI
+PLATFORM_YAMLLINT = """
+extends: default
+rules:
+  line-length: {max: 140}
+  document-start: disable
+  comments: {min-spaces-from-content: 1}
+  indentation: {spaces: 2, indent-sequences: whatever}
+  truthy: {allowed-values: ["true", "false"], check-keys: false}
+"""
+
+
+def test_platform_fragment_passes_a_strict_yaml_lint(rendered) -> None:
+    from yamllint import linter
+    from yamllint.config import YamlLintConfig
+
+    _, project, _ = rendered
+    config = YamlLintConfig(PLATFORM_YAMLLINT)
+    problems = [
+        f"{path.name}:{problem.line}: {problem.message}"
+        for path in sorted((project / "deploy" / "platform").rglob("*.yaml"))
+        for problem in linter.run(path.read_text(encoding="utf-8"), config)
+    ]
+    assert problems == []
+
+
+def test_a_project_without_exposure_never_mentions_the_api(rendered) -> None:
+    answers, project, package = rendered
+    exposure = answers.get("api_exposure", False)
+    assert (project / package / "exposure.py").exists() is exposure
+    serving = project / "config" / "base" / "parameters_serving.yml"
+    if serving.exists():
+        assert ("DATASETS" in yaml.safe_load(serving.read_text(encoding="utf-8"))["serving"]) is exposure
+    if exposure:
+        pytest.skip("projet exposé")
+    mentions = [
+        f"{path.relative_to(project).as_posix()}: {line.strip()}"
+        for path in _files(project) if path.name != ".copier-answers.yml"
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if re.search(r"\bAPI\b|api-fragment|api_exposure|exposure|\bapi:", line)
+    ]
+    assert mentions == []
 
 
 def test_the_dependencies_follow_the_answers(rendered) -> None:
@@ -160,6 +234,8 @@ def test_answers_are_recorded_for_updates(rendered) -> None:
         # Téléchargements et catalogue de service n'existent qu'avec DuckLake
         ({"storage": "none", "downloads": True}, "downloads"),
         ({"storage": "none", "serving_reader": True}, "serving_reader"),
+        ({"storage": "none", "api_exposure": True}, "api_exposure"),
+        ({"s3_endpoint": "https://s3.example.org"}, "s3_endpoint"),
     ],
 )
 def test_validators_refuse_invalid_answers(template_source: Path, tmp_path: Path, answers: Dict[str, Any], message: str) -> None:

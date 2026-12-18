@@ -12,10 +12,10 @@ series:
 {%- else %}
     schema: observations
 {%- endif %}
-    bucket: {{ s3_bucket }}
+    bucket: {{ s3_bucket_config }}
     data_path: {{ resource_prefix }}/datasets/series/
 {%- else %}
-    bucket: {{ s3_bucket }}
+    bucket: {{ s3_bucket_config }}
     folder: {{ resource_prefix }}/datasets/series
     # Un fichier par série
     partition: [series]
@@ -45,7 +45,7 @@ series:
         # Dernières observations demandées à chaque mise à jour (null : toutes)
         N_LAST_OBSERVATIONS: null
         MAX_RUNTIME: {WEEKS: 0, DAYS: 0, HOURS: 2, MINUTES: 0, SECONDS: 0}
-        BUCKET: {{ s3_bucket }}
+        BUCKET: {{ s3_bucket_config }}
         # Part de requêtes en échec au-delà de laquelle la tâche échoue
         MAX_ERROR_RATIO: 0.2
     TRACKING:
@@ -54,7 +54,7 @@ series:
   # Registre de fraîcheur de la simulation (même gabarit que `state.series`)
   REGISTRY:
     PATH_TEMPLATE: "{{ resource_prefix }}/state/series/{series}.json"
-    BUCKET: {{ s3_bucket }}
+    BUCKET: {{ s3_bucket_config }}
   # Simulation : niveau, tendance par période, motif saisonnier, écart-type du bruit
   SIMULATION:
     # Même fréquence que `forecasts.FREQUENCY`

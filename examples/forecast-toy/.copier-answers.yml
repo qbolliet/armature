@@ -1,6 +1,7 @@
 # Réponses du template armature : ne pas modifier à la main (`copier update` les relit)
 _commit: 8979a45
 _src_path: gh:qbolliet/armature
+api_exposure: true
 armature_path: ../..
 armature_version: 0.1.0
 downloads: false
@@ -18,5 +19,6 @@ project_name: forecast-toy
 python_version: '3.13'
 resource_prefix: forecast-toy
 s3_bucket: example-bucket
+s3_endpoint: s3.example.org
 serving_reader: true
 storage: ducklake

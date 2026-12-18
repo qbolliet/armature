@@ -3,8 +3,8 @@
 #   copier copy --trust gh:qbolliet/armature mon-projet
 #
 # Le template ne couvre que le backend (pipeline Kedro, DAG Argo, suivi, fraîcheur, chart
-# backend, fragment du dépôt plateforme et, avec DuckLake, publication de service) : un frontend est
-# ajouté par le projet. Ce que le projet modifie est généré ici ; ce qu'il ne modifie pas
+# backend, fragment du dépôt plateforme et, avec DuckLake, publication de service, éventuellement
+# exposée à une API de lecture) : un frontend est ajouté par le projet. Ce que le projet modifie est généré ici ; ce qu'il ne modifie pas
 # vit dans le paquet `armature` (chart bibliothèque, pages génériques du site, commandes).
 
 _subdirectory: template
@@ -126,8 +126,21 @@ resource_prefix:
 
 s3_bucket:
   type: str
-  help: Bucket S3 des données du projet (tables, registres de fraîcheur)
+  help: >-
+    Bucket S3 des données du projet (tables, registres de fraîcheur) : valeur par défaut,
+    remplacée au déploiement par la variable `S3_BUCKET` des pods
   default: example-bucket
+
+s3_endpoint:
+  type: str
+  help: >-
+    Point d'accès S3, sans `https://` : valeur par défaut, remplacée au déploiement par la
+    variable `AWS_S3_ENDPOINT` des pods
+  default: s3.example.org
+  validator: >-
+    {%- if not s3_endpoint or "://" in s3_endpoint or "/" in s3_endpoint -%}
+    Point d'accès invalide : nom d'hôte seul, sans protocole ni chemin.
+    {%- endif -%}
 
 # ──────────────────────────────────────────────────────────────────────
 # Fonctionnalités du backend
@@ -169,12 +182,26 @@ serving_reader:
   type: bool
   help: >-
     Un frontend (tableau de bord) lit-il le catalogue de service ? Déclare le rôle
-    PostgreSQL `<préfixe>_reader` dans `deploy/platform/` ; aucun frontend n'est généré.
+    PostgreSQL `<préfixe>_reader` dans `deploy/platform/project.yaml` ; aucun frontend
+    n'est généré.
   default: false
   when: "{{ storage == 'ducklake' }}"
   validator: >-
     {%- if serving_reader and storage != 'ducklake' -%}
     Le catalogue de service est un catalogue DuckLake : `storage` doit valoir `ducklake`.
+    {%- endif -%}
+
+api_exposure:
+  type: bool
+  help: >-
+    Les résultats sont-ils exposés à l'API de lecture d'une plateforme ? Publie un jeu au
+    contrat de données d'exemple, déclare le rôle de lecture et ajoute la commande qui écrit
+    le bloc d'exposition de `deploy/platform/project.yaml`
+  default: false
+  when: "{{ storage == 'ducklake' }}"
+  validator: >-
+    {%- if api_exposure and storage != 'ducklake' -%}
+    L'API lit des catalogues DuckLake : `storage` doit valoir `ducklake`.
     {%- endif -%}
 
 frontend_url:
@@ -290,4 +317,23 @@ test_root_env:
 ducklake:
   type: bool
   default: "{{ storage == 'ducklake' }}"
+  when: false
+
+# Bucket dans la configuration Kedro : variable `S3_BUCKET` des pods, réponse `s3_bucket` par
+# défaut. Entre guillemets : la valeur figure aussi dans des mappings YAML sur une ligne
+s3_bucket_config:
+  type: str
+  default: '"${ {{- kedro_namespace }}.env:S3_BUCKET,{{ s3_bucket }}}"'
+  when: false
+
+# Rôle PostgreSQL de lecture seule du catalogue de service : frontend ou API
+reader_role:
+  type: bool
+  default: "{{ storage == 'ducklake' and (serving_reader or api_exposure) }}"
+  when: false
+
+# Dernier segment de l'image : son nom dans le registre d'images d'une instance
+image_basename:
+  type: str
+  default: "{{ image_name.rstrip('/').split('/')[-1] }}"
   when: false

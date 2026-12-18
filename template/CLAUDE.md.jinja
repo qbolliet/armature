@@ -22,7 +22,7 @@ ce que le projet modifie, dont l'accès à ses tables Parquet (`{{ package_name 
 | `{{ package_name }}/pipelines/` | nœuds et pipelines Kedro, tags (`tags.py`) |
 | `config/` | configuration Kedro : `base`, `cloud`, `local`, `test` |
 | `helm/{{ chart_name }}/` | chart backend (dépendance `armature-pipeline`) |
-| `deploy/platform/` | fragment à reporter dans le dépôt plateforme |
+| `deploy/platform/` | déclaration au dépôt plateforme, copiée sans modification (`armature platform check`) |
 | `docs/` | pages modifiables du site ; les pages génériques viennent du plugin |
 
 ## Règles
@@ -37,8 +37,11 @@ ce que le projet modifie, dont l'accès à ses tables Parquet (`{{ package_name 
   `kedro {{ kedro_namespace }} render-argo`.
 - Une modification de `{{ package_name }}/models/` se déclare au verrou méthodologique
   (`methodology lock --bump` ou `--accept`).
+- `deploy/platform/` ne porte aucune valeur d'instance (namespace, domaine, bucket,
+  registres) : seulement des variables `${…}` dans `instanceValues`{{ ' et `api`' if api_exposure }}.
 - Fichiers rendus, jamais modifiés à la main : `helm/{{ chart_name }}/files/`,
-  `helm/{{ chart_name }}/values.schema.json`, `{{ package_name }}/methodology.lock`.
+  `helm/{{ chart_name }}/values.schema.json`, `{{ package_name }}/methodology.lock`{% if api_exposure %},
+  bloc `api` de `deploy/platform/project.yaml` (`kedro {{ kedro_namespace }} api-fragment`){% endif %}.
 
 ## Conventions de code
 
@@ -56,5 +59,9 @@ uv run kedro {{ kedro_namespace }} config-check -e cloud
 uv run kedro {{ kedro_namespace }} render-argo --check
 uv run kedro {{ kedro_namespace }} methodology check
 uv run armature chart sync --check helm/{{ chart_name }}
+uv run armature platform check
+{%- if api_exposure %}
+uv run kedro {{ kedro_namespace }} api-fragment --check
+{%- endif %}
 uv run armature docs build
 ```

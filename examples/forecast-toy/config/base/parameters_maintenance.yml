@@ -2,9 +2,9 @@
 maintenance:
   # Catalogues maintenus : mêmes emplacements que les paramètres des étapes
   CATALOGS:
-    - {dbname: forecast_toy_series, catalog_alias: series, bucket: example-bucket, data_path: forecast-toy/datasets/series/}
-    - {dbname: forecast_toy_forecasts, catalog_alias: forecasts, bucket: example-bucket, data_path: forecast-toy/datasets/forecasts/}
-    - {dbname: forecast_toy_serving, catalog_alias: serving, bucket: example-bucket, data_path: forecast-toy/datasets/serving/}
+    - {dbname: forecast_toy_series, catalog_alias: series, bucket: "${forecast.env:S3_BUCKET,example-bucket}", data_path: forecast-toy/datasets/series/}
+    - {dbname: forecast_toy_forecasts, catalog_alias: forecasts, bucket: "${forecast.env:S3_BUCKET,example-bucket}", data_path: forecast-toy/datasets/forecasts/}
+    - {dbname: forecast_toy_serving, catalog_alias: serving, bucket: "${forecast.env:S3_BUCKET,example-bucket}", data_path: forecast-toy/datasets/serving/}
   # Tables compactées : écrites depuis moins de N heures
   ONLY_TABLES_WRITTEN_WITHIN_HOURS: 24
   # Réécriture d'un fichier dont la part de lignes supprimées dépasse ce seuil

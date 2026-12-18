@@ -6,10 +6,10 @@ forecasts:
     dbname: {{ db_prefix }}_forecasts
     catalog_alias: forecasts
     schema: forecasts
-    bucket: {{ s3_bucket }}
+    bucket: {{ s3_bucket_config }}
     data_path: {{ resource_prefix }}/datasets/forecasts/
 {%- else %}
-    bucket: {{ s3_bucket }}
+    bucket: {{ s3_bucket_config }}
     folder: {{ resource_prefix }}/datasets/forecasts
     # Un fichier par série et par origine : une nouvelle origine ne réécrit pas les autres
     partition: [SERIES, ORIGIN]
@@ -17,7 +17,7 @@ forecasts:
   # Registre de fraîcheur (même gabarit que `state.forecasts`)
   REGISTRY:
     PATH_TEMPLATE: "{{ resource_prefix }}/state/forecasts/{series}.json"
-    BUCKET: {{ s3_bucket }}
+    BUCKET: {{ s3_bucket_config }}
   # Colonnes identifiant une série dans la table des observations
   SERIES_KEYS: [series]
   # Fréquence SDMX des séries : A (annuelle), Q (trimestrielle) ou M (mensuelle)

@@ -6,12 +6,12 @@ series:
     dbname: forecast_toy_series
     catalog_alias: series
     schema: observations
-    bucket: example-bucket
+    bucket: "${forecast.env:S3_BUCKET,example-bucket}"
     data_path: forecast-toy/datasets/series/
   # Registre de fraîcheur de la simulation (même gabarit que `state.series`)
   REGISTRY:
     PATH_TEMPLATE: "forecast-toy/state/series/{series}.json"
-    BUCKET: example-bucket
+    BUCKET: "${forecast.env:S3_BUCKET,example-bucket}"
   # Simulation : niveau, tendance par période, motif saisonnier, écart-type du bruit
   SIMULATION:
     # Même fréquence que `forecasts.FREQUENCY`

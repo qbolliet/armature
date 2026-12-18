@@ -1,0 +1,82 @@
+# Déclaration de forecast-toy à un dépôt plateforme (contrat de projet, version 1). Ce
+# dossier se copie sans modification dans `projects/forecast-toy/` du dépôt plateforme : il
+# ne porte aucune valeur d'instance (namespace, domaine, bucket, registres), seulement des
+# variables `${…}`, remplacées dans `instanceValues` et `api`. Contrôle : `armature platform check`.
+contractVersion: 1
+name: forecast-toy
+description: Backend Kedro de forecast-toy
+
+components:
+  pipeline:
+    description: Pipeline Kedro ordonnancé par Argo Workflows (WorkflowTemplate, CronWorkflow, pré-vol)
+    # Chart publié par le projet à chaque étiquette, à la version du projet
+    chart: {name: forecast-toy-pipeline, version: 0.1.0}
+    requires: [postgresql, mlflow, argo-workflows]
+    # Valeurs qui varient d'une instance à l'autre, aux noms des valeurs du chart
+    instanceValues:
+      image:
+        repository: "${registries.images.default}/forecast-toy"
+        tag: "${image.tag}"
+      argo:
+        version: "${services.argo-workflows.version}"
+      # Bucket et point d'accès lus par la configuration du projet : l'image n'en contient aucun
+      env:
+        S3_BUCKET: "${s3.bucket}"
+        AWS_S3_ENDPOINT: "${s3.endpoint}"
+        AWS_DEFAULT_REGION: "${s3.region}"
+      preflight:
+        s3Path: "s3://${s3.bucket}/forecast-toy/"
+
+environments:
+  cloud:
+    description: Production
+    sync: manual
+    components:
+      pipeline:
+        # Nom de release stable : les noms des ressources en dépendent
+        release: forecast-toy
+        valueFiles: [values/cloud.yaml]
+    # Catalogue de service exposé à l'API de lecture de la plateforme, lu avec le rôle de
+    # lecture seule : bloc écrit par `kedro forecast api-fragment`
+    # >>> api-fragment : bloc généré, à ne pas modifier à la main
+    api:
+      catalogs:
+        forecast_toy_serving:
+          database: forecast_toy_serving
+          dataPath: s3://${s3.bucket}/forecast-toy/datasets/serving/
+          schemas:
+          - forecasts_by_series
+          postgres:
+            existingSecret: forecast-toy-reader-password
+            userKey: username
+            passwordKey: password
+    # <<< api-fragment
+    # Une base par catalogue DuckLake, propriété du rôle d'écriture
+    databases:
+      - {name: forecast_toy_series, owner: forecast_toy_writer}
+      - {name: forecast_toy_forecasts, owner: forecast_toy_writer}
+      - {name: forecast_toy_serving, owner: forecast_toy_writer}
+
+roles:
+  - name: forecast_toy_writer
+    description: Écriture par le pipeline, propriétaire des bases des catalogues
+    access: owner
+    connectionLimit: 20
+    passwordSecret: forecast-toy-writer-password
+  - name: forecast_toy_reader
+    description: Lecture seule du catalogue de service par le frontend et par l'API
+    access: read
+    connectionLimit: 10
+    passwordSecret: forecast-toy-reader-password
+
+# Secrets attendus dans le namespace : noms et clés, jamais de valeur
+secrets:
+  - name: forecast-toy-postgres-credentials
+    description: Compte d'écriture des catalogues DuckLake (`postgres.existingSecret` du chart)
+    keys: [PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE, PGADMINUSER]
+  - name: forecast-toy-s3-credentials
+    description: Clés d'accès au bucket de l'instance (`extraSecretEnvFrom` du chart)
+    keys: [AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY]
+  - name: forecast-toy-mlflow-credentials
+    description: Adresse et identifiants du serveur de suivi (`mlflow.existingSecret` du chart)
+    keys: [MLFLOW_TRACKING_URI, MLFLOW_TRACKING_USERNAME, MLFLOW_TRACKING_PASSWORD]

@@ -1,0 +1,4 @@
+# Valeurs de l'environnement `cloud`, propres au projet et identiques sur toute instance. Elles
+# complètent `values.yaml` du chart ; ce qui dépend de l'instance est dans `instanceValues`
+# de `project.yaml`.
+kedroEnv: cloud
