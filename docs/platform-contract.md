@@ -2,9 +2,14 @@
 
 Cette page liste ce que le **backend** d'un projet construit sur `armature` attend du cluster et
 des services qui l'entourent. Un dépôt plateforme qui fournit ces éléments peut déployer
-n'importe quel projet `armature` sans connaître son code. Le contrat est vérifié à deux
-moments :
+n'importe quel projet `armature` sans connaître son code. Le projet le déclare dans
+`deploy/platform/project.yaml`, au format du **contrat de projet** versionné
+(`contractVersion`), dont le schéma est livré avec `armature` (voir
+[Déclarer le projet dans un dépôt plateforme](guides/declare-platform.md)). Le contrat est
+vérifié à trois moments :
 
+- **dans la CI du projet**, par `armature platform check` (déclaration conforme au schéma,
+  variables d'instance connues, références croisées cohérentes) ;
 - **avant le déploiement**, par `kedro <namespace> config-check` (catalogue et paramètres
   cohérents) et par le rendu du chart sans cluster (valeurs requises présentes) ;
 - **au déploiement**, par le contrôle de **pré-vol** du chart (hook `PreSync` d'ArgoCD ou
@@ -16,11 +21,11 @@ moments :
 | Besoin | Forme attendue | Valeur du chart backend |
 |---|---|---|
 | Catalogues DuckLake | une base PostgreSQL par catalogue, préfixée par le projet ; un Secret `<préfixe>-postgres-credentials` aux clés `PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGDATABASE`, `PGADMINUSER` | `postgres.existingSecret` (requis, sauf `ducklake.enabled: false`) |
-| Stockage | un Secret `<préfixe>-s3-credentials` (point d'accès, clés, région) et un préfixe S3 propre au projet | `extraSecretEnvFrom`, `preflight.s3Path` |
+| Stockage | un bucket, son point d'accès et sa région (`S3_BUCKET`, `AWS_S3_ENDPOINT`, `AWS_DEFAULT_REGION`) ; un Secret `<préfixe>-s3-credentials` des clés ; un préfixe S3 propre au projet | `env`, `extraSecretEnvFrom`, `preflight.s3Path` |
 | Suivi | un Secret `<préfixe>-mlflow-credentials` (`MLFLOW_TRACKING_URI` interne, identifiants) ; des expériences MLflow préfixées par le projet | `mlflow.existingSecret` ou `mlflow.url` |
 | Exécution | un contrôleur Argo Workflows (namespacé ou non) de version au moins égale à celle déclarée ; le compte de service du projet | `argo.version` (requis), `serviceAccount.*` |
-| Téléchargements (facultatif) | un Secret `<préfixe>-api-credentials` des clés d'API des fournisseurs de données | `extraSecretEnvFrom` ou `secretEnv` |
-| Lecture par un frontend (facultatif) | un rôle PostgreSQL `<préfixe>_reader` en lecture seule sur les catalogues publiés | — (frontend) |
+| Téléchargements (facultatif) | un Secret des clés d'API, pour un fournisseur de données qui en exige | `extraSecretEnvFrom` ou `secretEnv` |
+| Lecture par un frontend ou une API (facultatif) | un rôle PostgreSQL `<préfixe>_reader` en lecture seule sur les catalogues publiés | — (lecteur) |
 
 Les Secrets entiers nommés par `postgres.existingSecret`, `mlflow.existingSecret` et
 `extraSecretEnvFrom` sont montés en variables d'environnement des pods (`envFrom`) ;
@@ -32,6 +37,12 @@ variables `PG*` et ce contrôle disparaissent.
 Le client S3 des registres de fraîcheur lit `AWS_S3_ENDPOINT`, `AWS_ACCESS_KEY_ID`,
 `AWS_SECRET_ACCESS_KEY` et `AWS_SESSION_TOKEN`. Les quatre doivent exister : avec des clés
 permanentes, le projet pose `AWS_SESSION_TOKEN` vide (`env` des valeurs du chart).
+
+La configuration d'un projet généré lit `S3_BUCKET` et `AWS_S3_ENDPOINT` par le résolveur
+`<namespace>.env`, avec les réponses du template pour défaut. Une même image se déploie ainsi
+sur toute instance ; ni le bucket ni le namespace n'entrent dans une empreinte de fraîcheur.
+Changer le bucket d'un catalogue DuckLake existant demande toutefois de migrer ses données : le
+catalogue garde l'emplacement de ses fichiers.
 
 ## Règles
 
@@ -70,6 +81,9 @@ de MLflow, est de préférence géré par un opérateur (bascule, sauvegarde con
 - le **frontend** : un projet qui en a un le déploie par son propre chart, ou s'appuie sur un
   frontend mutualisé de la plateforme ; il ne lit que le catalogue de service, avec le rôle
   `<préfixe>_reader` ;
+- l'**API** : un projet peut exposer des datasets au contrat à l'API de lecture d'une
+  plateforme (bloc `api` de `project.yaml`), sans obligation (voir
+  [Exposer ses résultats](guides/expose-results.md)) ;
 - la **planification** : les cadences sont des points d'entrée déclarés par le projet
   (`CronWorkflow` rendus par son chart), pas un service de la plateforme ;
 - les **modèles entraînés** : laissés au registre de modèles de MLflow.
@@ -77,6 +91,7 @@ de MLflow, est de préférence géré par un opérateur (bascule, sauvegarde con
 ## Voir aussi
 
 - [Architecture : backend, frontend, plateforme](concepts/architecture.md)
+- [Déclarer le projet dans un dépôt plateforme](guides/declare-platform.md)
 - [Chart bibliothèque backend](concepts/library-chart.md)
 - [Déployer par ArgoCD](guides/deploy-argocd.md)
 - [Déployer sans ArgoCD (Helm)](guides/deploy-helm.md)

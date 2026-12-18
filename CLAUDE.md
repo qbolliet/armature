@@ -6,8 +6,9 @@ Ce fichier guide Claude Code (claude.ai/code) dans ce dépôt.
 
 `armature` est le squelette de mise en production du **backend** des pipelines Kedro :
 registres de fraîcheur, suivi MLflow jamais bloquant et rapports de run, verrou
-méthodologique, rendu Argo Workflows, chart Helm bibliothèque, commandes
-`kedro <namespace> …`, workflows GitHub réutilisables et plugin mkdocs. Deux extras y ajoutent
+méthodologique, rendu Argo Workflows, chart Helm bibliothèque, contrôle de la déclaration d'un
+projet à une plateforme, commandes `kedro <namespace> …`, workflows GitHub réutilisables et
+plugin mkdocs. Deux extras y ajoutent
 DuckLake (tables, curseurs, publication de service, maintenance) et le téléchargement par
 statflows. Les projets l'importent ; il n'importe aucun projet.
 
@@ -26,7 +27,7 @@ statflows. Les projets l'importent ; il n'importe aucun projet.
 
 | Brique | Modules |
 |---|---|
-| cœur | tout le reste, dont `freshness` (registres et leur stockage JSON), `kedro.registry_dataset`, `deploy.preflight` |
+| cœur | tout le reste, dont `freshness` (registres et leur stockage JSON), `kedro.registry_dataset`, `deploy.preflight`, `deploy.platform` (schéma du contrat de projet, `armature platform check`, bloc `api`) |
 | extra `ducklake` | `ducklake`, `serving`, `steps.{serving,maintenance}`, `kedro.datasets`, `kedro.pipelines.maintenance` |
 | extra `downloads` (inclut `ducklake`) | `steps.downloads`, `kedro.client_dataset` |
 
@@ -41,7 +42,12 @@ statflows. Les projets l'importent ; il n'importe aucun projet.
 - Le format des registres de fraîcheur (chemins, texte JSON, `sanitize_shard`) est un contrat
   avec les projets en production : `tests/golden/registries/` n'est jamais régénéré.
 - Les variables d'environnement lues par `armature` forment un contrat relevé par les projets :
-  celles de S3 se lisent par `freshness.storage.S3_ENVIRONMENT`.
+  celles de S3 se lisent par `freshness.storage.S3_ENVIRONMENT` ; le résolveur
+  `<namespace>.env` n'en lit que la liste fermée `kedro.config.READABLE_ENV_VARIABLES`
+  (`S3_BUCKET`, `AWS_S3_ENDPOINT` comprises).
+- Le schéma du contrat de projet (`deploy/schemas/project.v<N>.schema.json`) est la copie de
+  celui du dépôt plateforme : une nouvelle version du contrat ajoute un fichier, sans modifier
+  les précédents.
 
 ## Règle « aucun nom de domaine »
 
@@ -65,10 +71,11 @@ sa motivation et les valeurs attendues à l'endroit où elles servent.
 | Point | Forme |
 |---|---|
 | Identité du projet | `armature.kedro.settings.project_settings(namespace, test_root_env=…, scope_filters=…, extra_config_patterns=…, conf_source=…)` : résolveurs `<namespace>.env` et `<namespace>.test_root`, fusion « soft » des paramètres, hooks `RunHooks` puis `GuardedMlflowHook`, hook natif de kedro-mlflow désactivé |
-| Commandes | `armature.kedro.cli.make_cli(namespace, expected_datasets=…, extra_checks=…, lock=…, invalidation=…, extra_commands=…)` : `config-check`, `render-argo`, `docs-config`, `methodology` (si `lock`), `invalidate-freshness` (si `invalidation`) ; la commande `run` des pods est importée par `<paquet>/cli.py` |
+| Commandes | `armature.kedro.cli.make_cli(namespace, expected_datasets=…, extra_checks=…, lock=…, invalidation=…, api_exposure=…, extra_commands=…)` : `config-check`, `render-argo`, `docs-config`, `methodology` (si `lock`), `invalidate-freshness` (si `invalidation`), `api-fragment` (si `api_exposure`) ; la commande `run` des pods est importée par `<paquet>/cli.py` |
 | Cadences | `argo.yml` → `workflow.entry_points.<nom>: {tag, schedule}` ; tag et cron libres, aucune fréquence connue d'`armature` (cron contrôlé à cinq champs) |
 | Planification des téléchargements | protocole `QueryPlanner` (requêtes ordonnées, clé de fragment du registre, référentiels ; aucune entrée-sortie hors du client injecté) et `run_download(planner, client_factory, table, …)` |
-| Publication de service | `publish_serving(tables, context, catalog, mode=, years=, quality_queries=)` ; gabarits SQL `string.Template` ; `ServingContext` : sources, table vide typée pour une source facultative absente, fragments SQL et prélude du projet, éventuellement par une fabrique |
+| Publication de service | `publish_serving(tables, context, catalog, mode=, years=, quality_queries=, datasets=)` ; gabarits SQL `string.Template` ; `ServingContext` : sources, table vide typée pour une source facultative absente, fragments SQL et prélude du projet, éventuellement par une fabrique ; datasets au contrat (`serving.DATASETS`) dans la même transaction, contrôlés par `dataset_declaration_errors` |
+| Exposition à une API | `ApiExposure(catalogs)` passé à `make_cli(api_exposure=…)` : commande `api-fragment [--check]`, bloc `api` de `deploy/platform/project.yaml` entre ses marqueurs |
 | Rapport de run | `SectionsRegistry` : étape → (chiffres clés, sections) |
 | Périmètre du forçage ponctuel | `ScopeFilter(name, dimensions, by_prefix)` ; clé `FORCE_SCOPE.<NAME>` des paramètres d'exécution |
 | Pas d'une unité suivie | `node_unit_runs(tracker, unit_step=…)` ; dans le catalogue, `unit_step: <module>.<fonction>` du dataset `mlflow.metrics.{node}` |
@@ -90,7 +97,12 @@ sa motivation et les valeurs attendues à l'endroit où elles servent.
   `methodology check`).
 - Les questions `storage` (`ducklake` ou `none`) et `downloads` (posée avec DuckLake) fixent les
   extras et les fichiers générés ; la variable calculée `ducklake` les conditionne. Toute
-  modification vaut pour chaque cas d'`ANSWER_SETS`, dont `files` (sans DuckLake).
+  modification vaut pour chaque cas d'`ANSWER_SETS`, dont `files` (sans DuckLake) et `exposure`
+  (`api_exposure`).
+- `deploy/platform/` d'un projet généré se copie sans retouche dans un dépôt plateforme : aucune
+  valeur d'instance, seulement des variables `${…}` du contrat dans `instanceValues`.
+  `armature platform check` le contrôle (CI du projet et tests du template). Sans
+  `api_exposure`, aucun fichier généré ne mentionne l'API.
 - Les noms de sources réelles ne figurent que dans la page `docs/examples/gdp-forecast.md`,
   hors alias de fournisseur de statflows (question `statflows_provider` du template).
 

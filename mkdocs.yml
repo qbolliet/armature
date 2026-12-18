@@ -104,6 +104,7 @@ nav:
       - Ajouter une cadence: guides/add-cadence.md
       - Déployer par ArgoCD: guides/deploy-argocd.md
       - Déployer sans ArgoCD (Helm): guides/deploy-helm.md
+      - Exposer ses résultats: guides/expose-results.md
       - Ajouter un frontend: guides/add-frontend.md
       - CI réutilisable: guides/reusable-workflows.md
       - Autres familles de pipelines: guides/pipeline-families.md

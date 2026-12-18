@@ -10,12 +10,13 @@ prévision jouet :
 2. **prévisions** — un modèle naïf saisonnier par série, recalculé seulement pour les séries
    périmées, exactitude mesurée sur les dernières périodes ;
 3. **publication** — observations, prévisions et dernières prévisions dans le catalogue de
-   service ;
+   service, et le dataset au contrat `forecasts_by_series`, exposé à l'API d'une plateforme
+   (réponse `api_exposure: true`) ;
 4. **maintenance** — compaction et nettoyage des catalogues DuckLake en fin de workflow.
 
 Il exerce la fraîcheur, le verrou méthodologique (sur le module du modèle), les contrôles du
-rapport de run, le rendu Argo (cadences mensuelle et trimestrielle) et le chart backend, sans
-accès réseau.
+rapport de run, le rendu Argo (cadences mensuelle et trimestrielle), le chart backend et la
+déclaration à une plateforme (`deploy/platform/`, bloc `api` compris), sans accès réseau.
 
 [Ouvrir le site de l'exemple](https://qbolliet.github.io/armature/example/){ .md-button }
 
@@ -42,6 +43,7 @@ le vérifie. Après une modification du template :
 UPDATE_EXAMPLE=1 uv run pytest tests/template/test_example_freshness.py
 cd examples/forecast-toy
 uv lock && uv run kedro forecast render-argo && uv run armature chart sync helm/forecast-toy-pipeline
+uv run kedro forecast api-fragment --check && uv run armature platform check
 ```
 
 ## Voir aussi

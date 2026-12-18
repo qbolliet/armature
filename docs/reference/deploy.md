@@ -12,3 +12,5 @@
 
 ::: armature.deploy.preflight
 
+::: armature.deploy.platform
+

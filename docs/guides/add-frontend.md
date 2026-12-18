@@ -1,17 +1,20 @@
 # Ajouter un frontend
 
 `armature` n'outille pas le frontend : il garantit seulement ce que le frontend lit. Ce guide
-décrit le contrat et les deux façons de brancher un outil de restitution.
+décrit le contrat et les deux façons de brancher un outil de restitution. Pour une lecture par
+une API, voir [Exposer ses résultats](expose-results.md).
 
 ## Le contrat backend → frontend
 
-- **Données** : les tables du catalogue de service, publiées en une transaction par l'étape
-  `publish_serving` (voir [publication de service](../concepts/serving.md)). Un lecteur voit soit
-  l'ancienne publication, soit la nouvelle, jamais un état intermédiaire.
+- **Données** : les tables plates et les datasets au contrat du catalogue de service, publiés
+  en une transaction par l'étape `publish_serving` (voir
+  [publication de service](../concepts/serving.md)). Un lecteur voit soit l'ancienne
+  publication, soit la nouvelle, jamais un état intermédiaire.
 - **Accès** : un rôle PostgreSQL `<préfixe>_reader` en lecture seule sur la base du catalogue de
   service, et des identifiants S3 en lecture sur le préfixe des données. Ils sont fournis par la
   plateforme (voir le [contrat plateforme](../platform-contract.md)), jamais par le chart
-  backend.
+  backend. La réponse `serving_reader` du template déclare ce rôle dans
+  `deploy/platform/project.yaml`.
 - **Aucune référence croisée** : aucune ressource du frontend ne référence une ressource du
   backend, et inversement. Les deux se déploient, se mettent à jour et se suppriment séparément.
 
@@ -32,12 +35,36 @@ restitution (SQLAlchemy et duckdb-engine, catalogue attaché en lecture seule).
 ## Option 1 : chart frontend du projet
 
 Le projet publie un second chart, applicatif, à côté du chart backend : l'outil de restitution
-(par exemple Apache Superset, Metabase ou une API maison), sa configuration et l'import de ses
-tableaux de bord. Le dépôt plateforme le déploie par sa propre Application ArgoCD. Les
-identifiants du rôle `<préfixe>_reader` lui arrivent par un Secret de la plateforme.
+(par exemple Apache Superset, Metabase ou une application maison), sa configuration et l'import
+de ses tableaux de bord. Ce chart ne dépend pas de la bibliothèque `armature-pipeline` : son
+contenu est propre à l'outil choisi.
 
-Ce chart ne dépend pas de la bibliothèque `armature-pipeline` : son contenu est propre à l'outil
-choisi.
+Dans un dépôt plateforme qui suit le contrat de projet, ce chart devient un second composant de
+`deploy/platform/project.yaml`, à côté de `pipeline` :
+
+```yaml
+components:
+  frontend:
+    chart: {name: example-dashboard, version: 1.0.0}
+    requires: [postgresql]
+    instanceValues:
+      image: {repository: "${registries.images.default}/example-dashboard", tag: "${image.tag}"}
+      ingress: {className: "${ingress.className}", host: "${host}"}
+environments:
+  cloud:
+    components:
+      frontend: {release: example-dashboard, valueFiles: [values/frontend-cloud.yaml], host: example}
+secrets:
+  - {name: example-dashboard-secret-key, keys: [SECRET_KEY], components: [frontend]}
+```
+
+`host` donne le premier segment du nom d'hôte, complété par le domaine de l'instance
+(`${host}`). Le chart lit le secret du rôle `<préfixe>_reader` (`passwordSecret` de `roles`)
+par son nom ; `uv run armature platform check` vérifie le tout. Hors dépôt plateforme, une
+Application ArgoCD ou une installation Helm de plus suffit.
+
+[trade-analysis](https://github.com/qbolliet/trade-analysis) déploie ainsi un tableau de bord à
+côté de son pipeline.
 
 ## Option 2 : frontend mutualisé
 
@@ -58,4 +85,6 @@ l'API de l'outil depuis le dépôt du projet.
 ## Voir aussi
 
 - [Publication de service](../concepts/serving.md)
+- [Exposer ses résultats](expose-results.md)
+- [Déclarer le projet dans un dépôt plateforme](declare-platform.md)
 - [Architecture : backend, frontend, plateforme](../concepts/architecture.md)
