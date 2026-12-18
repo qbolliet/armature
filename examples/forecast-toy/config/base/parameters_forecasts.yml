@@ -5,12 +5,12 @@ forecasts:
     dbname: forecast_toy_forecasts
     catalog_alias: forecasts
     schema: forecasts
-    bucket: example-bucket
+    bucket: "${forecast.env:S3_BUCKET,example-bucket}"
     data_path: forecast-toy/datasets/forecasts/
   # Registre de fraîcheur (même gabarit que `state.forecasts`)
   REGISTRY:
     PATH_TEMPLATE: "forecast-toy/state/forecasts/{series}.json"
-    BUCKET: example-bucket
+    BUCKET: "${forecast.env:S3_BUCKET,example-bucket}"
   # Colonnes identifiant une série dans la table des observations
   SERIES_KEYS: [series]
   # Fréquence SDMX des séries : A (annuelle), Q (trimestrielle) ou M (mensuelle)

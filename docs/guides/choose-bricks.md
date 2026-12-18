@@ -9,8 +9,8 @@ socle n'en sait rien.
 
 | Brique | Ce qu'elle apporte | Paquets installés |
 |---|---|---|
-| cœur | fraîcheur sur les empreintes et les marques amont, registres JSON (local ou S3), protocole de suivi et rapports de run, verrou méthodologique, commandes `kedro <namespace>`, rendu Argo, chart bibliothèque, console | kedro, argo-kedro, pandas, boto3… |
-| `ducklake` | [tables](../reference/ducklake.md) transactionnelles et leurs [curseurs](../concepts/cursors.md), [publication de service](../concepts/serving.md), [maintenance](../concepts/maintenance.md) | dt-ducklake-manager, duckdb, psycopg2, pytz |
+| cœur | fraîcheur sur les empreintes et les marques amont, registres JSON (local ou S3), protocole de suivi et rapports de run, verrou méthodologique, commandes `kedro <namespace>`, rendu Argo, chart bibliothèque, contrôle de la déclaration à une plateforme, console | kedro, argo-kedro, pandas, boto3… |
+| `ducklake` | [tables](../reference/ducklake.md) transactionnelles et leurs [curseurs](../concepts/cursors.md), [publication de service](../concepts/serving.md) (tables plates et datasets au contrat), [maintenance](../concepts/maintenance.md) | dt-ducklake-manager, duckdb, psycopg2, pytz |
 | `downloads` | étape de téléchargement incrémental `run_download` et dataset `ClientFactoryDataset` ; **inclut `ducklake`**, où statflows écrit | statflows |
 | `mlflow` | hook MLflow gardé : requis par `project_settings`, donc par tout projet Kedro | kedro-mlflow, kedro-datasets, mlflow, psutil |
 | `reports` | figures des rapports de run HTML | plotly |
@@ -31,8 +31,8 @@ ImportError: No module named 'dt_ducklake_manager': install armature with its 'd
 | Prévision de séries déjà disponibles, historique des origines interrogé en SQL | `mlflow,reports,ducklake` | `ducklake` |
 | Règles métier ou scoring appliqués à des fichiers, sans base de données | `mlflow,reports` | `none` |
 
-**Prendre DuckLake** quand plusieurs tâches écrivent la même table, quand un frontend lit les
-résultats, ou quand l'historique doit s'interroger en SQL. Il demande un PostgreSQL et une
+**Prendre DuckLake** quand plusieurs tâches écrivent la même table, quand un frontend ou une API
+lit les résultats, ou quand l'historique doit s'interroger en SQL. Il demande un PostgreSQL et une
 maintenance, que le socle fournit.
 
 **S'en passer** quand chaque unité de travail écrit son propre fichier et que personne n'interroge
@@ -75,7 +75,7 @@ override-dependencies = ["dt-ducklake-manager"]
 
 [tool.uv.sources]
 armature = { git = "https://github.com/qbolliet/armature", tag = "v0.3.0" }
-statflows = { git = "https://github.com/qbolliet/statflows", tag = "v0.4.1" }
+statflows = { git = "https://github.com/qbolliet/statflows", tag = "v0.6.0" }
 dt-ducklake-manager = { git = "https://github.com/qbolliet/dt-ducklake-manager", tag = "v0.7.1" }
 ```
 

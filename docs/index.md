@@ -40,8 +40,11 @@ flowchart LR
   projet Kedro](guides/kedro-integration.md), puis [ajouter une étape](guides/add-step.md) et [une
   cadence](guides/add-cadence.md).
 - **Déployer** : le [contrat plateforme](platform-contract.md) liste ce que le backend attend du
-  cluster ; [déployer par ArgoCD](guides/deploy-argocd.md) ou
+  cluster ; [déclarer le projet dans un dépôt plateforme](guides/declare-platform.md),
+  [déployer par un autre ArgoCD](guides/deploy-argocd.md) ou
   [sans ArgoCD, avec Helm](guides/deploy-helm.md).
+- **Exposer** : [exposer ses résultats](guides/expose-results.md) à une API ou à un outil BI,
+  [ajouter un frontend](guides/add-frontend.md).
 - **Automatiser** : les [workflows GitHub réutilisables](guides/reusable-workflows.md).
 
 ## Installation

@@ -7,7 +7,8 @@ prévision naïve par série, et, avec DuckLake, publication de service et maint
 par celui du projet.
 
 Aucun frontend n'est généré : un projet qui en a un l'ajoute par son propre chart (voir
-[Ajouter un frontend](add-frontend.md)).
+[Ajouter un frontend](add-frontend.md)). L'exposition à l'API d'une plateforme est facultative
+(voir [Exposer ses résultats](expose-results.md)).
 
 ## Prérequis
 
@@ -33,11 +34,13 @@ besoin d'un dépôt git). Aucune tâche n'accède au réseau.
 | `image_name` | `ghcr.io/<propriétaire>/<projet>` | image du backend |
 | `python_version` | `3.13` | seule version prise en charge par le socle |
 | `resource_prefix` | le projet | préfixe des ressources partagées (40 caractères au plus) |
-| `s3_bucket` | `example-bucket` | bucket des tables et des registres |
+| `s3_bucket` | `example-bucket` | bucket des tables et des registres, par défaut : la variable `S3_BUCKET` des pods le remplace au déploiement |
+| `s3_endpoint` | `s3.example.org` | point d'accès S3 (sans schéma), par défaut : la variable `AWS_S3_ENDPOINT` le remplace |
 | `storage` | `ducklake` | `ducklake` : catalogues DuckLake, publication de service, maintenance ; `none` : tables Parquet, sans base de données |
 | `downloads` | non | séries téléchargées par statflows plutôt que simulées ; posée avec `storage: ducklake` |
 | `statflows_provider` | — | fournisseur statflows, si téléchargements |
 | `serving_reader` | non | un frontend lit le catalogue de service : rôle `<préfixe>_reader` déclaré ; posée avec `storage: ducklake` |
+| `api_exposure` | non | exposition à l'API d'une plateforme : dataset au contrat d'exemple, rôle de lecture, bloc `api` de `project.yaml` et commande `api-fragment` ; posée avec `storage: ducklake` |
 | `frontend_url` | — | URL du frontend, citée par le site, si lecteur |
 | `entry_points` | `[{name: monthly, cron: "0 6 5 * *"}]` | points d'entrée planifiés (cron à cinq champs, contrôlé) |
 | `armature_version` | version courante | paquet, workflows réutilisables et chart bibliothèque |
@@ -82,7 +85,7 @@ fichiers (ou tables Parquet), registres de fraîcheur et magasin MLflow sous `.t
 | `<paquet>/settings.py`, `cli.py` | réglages et commandes construits par le socle | rarement |
 | `config/{base,cloud,local,test}/` | catalogue, paramètres, MLflow, rendu Argo | oui |
 | `helm/<projet>-pipeline/` | chart backend : gabarits d'une ligne, valeurs commentées | valeurs |
-| `deploy/platform/` | fragment du dépôt plateforme | à reporter |
+| `deploy/platform/` | déclaration au contrat de projet, copiée sans modification dans un dépôt plateforme | oui (hors bloc `api`, généré) |
 | `docs/`, `mkdocs.yml` | pages propres au projet, marqueur des pages générées | oui |
 | `.github/workflows/` | appels des workflows réutilisables du socle | rarement |
 | `tests/` | câblage, méthodologie, exécution complète en environnement `test` | oui |

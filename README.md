@@ -11,21 +11,27 @@ once in production, so that a project keeps only its own steps, pipelines and co
 - **recompute only what changed**: freshness registries per unit of work, methodological
   fingerprints, DuckLake snapshot cursors, one-off forcing, methodology lock;
 - **store and publish** (optional): transactional DuckLake upserts, a serving catalog
-  published in a single transaction for BI tools;
+  published in a single transaction, as flat tables for BI tools and, if the project wants,
+  as self-described datasets read by a data API;
 - **track without ever blocking**: MLflow runs per node and per unit, run reports with
   declarative checks and a health verdict;
 - **schedule**: Argo Workflows DAG rendered from Kedro node tags, free cron entry points, a
   Helm **library chart** for the backend;
 - **maintain**: daily DuckLake maintenance, PostgreSQL backups, orphan MLflow runs closed;
+- **deploy anywhere**: a versioned platform declaration (`deploy/platform/project.yaml`)
+  copied as is into a platform repository and checked by `armature platform check`, or the
+  same chart installed by any ArgoCD or by Helm; bucket and S3 endpoint set at deployment;
 - **tooling**: `kedro <namespace> …` commands, reusable GitHub workflows, an mkdocs plugin for
   generated pages.
+
+armature imposes no platform, no API and no frontend.
 
 Documentation (in French): <https://qbolliet.github.io/armature/>
 
 ## Starting a project
 
 The copier template generates a complete backend project (Kedro pipeline, configuration per
-environment, backend chart, CI, documentation site, platform repository fragment):
+environment, backend chart, CI, documentation site, platform declaration):
 
 ```bash
 copier copy --trust gh:qbolliet/armature my-project
@@ -116,6 +122,7 @@ jobs:
       uv-args: --group dev --extra mlflow --extra ducklake
       kedro-namespace: example
       chart-sync: helm/example-pipeline
+      platform-fragment: deploy/platform   # armature platform check
     secrets: inherit
 
   charts:
@@ -143,6 +150,7 @@ jobs:
 
 | armature | Python | Kedro | dt-ducklake-manager (`ducklake`) | statflows (`downloads`) | Argo Workflows | Helm |
 |---|---|---|---|---|---|---|
+| 0.4.x | 3.13 | 1.6+ | 0.7.1+ | 0.6.0+ | 3.x, declared by `argo.version` | 3.8+ (OCI) |
 | 0.3.x | 3.13 | 1.6+ | 0.7.1+ | 0.4.1+ | 3.x, declared by `argo.version` | 3.8+ (OCI) |
 | 0.1.x, 0.2.x | 3.13, 3.14 | 1.6+ | 0.6.1, always installed | 0.4.1, always installed | 3.x | 3.8+ (OCI) |
 

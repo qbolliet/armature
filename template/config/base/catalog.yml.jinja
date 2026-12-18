@@ -12,22 +12,22 @@ ducklake.catalogs:
 series.observations:
   type: armature.kedro.datasets.DuckLakeTableDataset
   credentials: ducklake
-  location: {dbname: {{ db_prefix }}_series, catalog_alias: series, schema: {{ 'SERIES' if downloads else 'observations' }}, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/series/}
+  location: {dbname: {{ db_prefix }}_series, catalog_alias: series, schema: {{ 'SERIES' if downloads else 'observations' }}, bucket: {{ s3_bucket_config }}, data_path: {{ resource_prefix }}/datasets/series/}
 
 # Prévisions, toutes origines conservées
 forecasts.table:
   type: armature.kedro.datasets.DuckLakeTableDataset
   credentials: ducklake
-  location: {dbname: {{ db_prefix }}_forecasts, catalog_alias: forecasts, schema: forecasts, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/forecasts/}
+  location: {dbname: {{ db_prefix }}_forecasts, catalog_alias: forecasts, schema: forecasts, bucket: {{ s3_bucket_config }}, data_path: {{ resource_prefix }}/datasets/forecasts/}
 
 # Catalogue de service : lu par un frontend, sources attachées en lecture seule
 serving.tables:
   type: armature.kedro.datasets.ServingCatalogDataset
   credentials: ducklake
-  location: {dbname: {{ db_prefix }}_serving, catalog_alias: serving, schema: published, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/serving/}
+  location: {dbname: {{ db_prefix }}_serving, catalog_alias: serving, schema: published, bucket: {{ s3_bucket_config }}, data_path: {{ resource_prefix }}/datasets/serving/}
   sources:
-    series: {dbname: {{ db_prefix }}_series, catalog_alias: series, schema: {{ 'SERIES' if downloads else 'observations' }}, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/series/}
-    forecasts: {dbname: {{ db_prefix }}_forecasts, catalog_alias: forecasts, schema: forecasts, bucket: {{ s3_bucket }}, data_path: {{ resource_prefix }}/datasets/forecasts/}
+    series: {dbname: {{ db_prefix }}_series, catalog_alias: series, schema: {{ 'SERIES' if downloads else 'observations' }}, bucket: {{ s3_bucket_config }}, data_path: {{ resource_prefix }}/datasets/series/}
+    forecasts: {dbname: {{ db_prefix }}_forecasts, catalog_alias: forecasts, schema: forecasts, bucket: {{ s3_bucket_config }}, data_path: {{ resource_prefix }}/datasets/forecasts/}
 {%- else %}
 
 # Fabrique des tables écrites par les nœuds (fichiers Parquet)
@@ -40,7 +40,7 @@ files.tables:
 series.observations:
   type: {{ package_name }}.files.ParquetTableDataset
   credentials: s3
-  bucket: {{ s3_bucket }}
+  bucket: {{ s3_bucket_config }}
   folder: {{ resource_prefix }}/datasets/series
   partition: [series]
 
@@ -48,7 +48,7 @@ series.observations:
 forecasts.table:
   type: {{ package_name }}.files.ParquetTableDataset
   credentials: s3
-  bucket: {{ s3_bucket }}
+  bucket: {{ s3_bucket_config }}
   folder: {{ resource_prefix }}/datasets/forecasts
   partition: [SERIES, ORIGIN]
 {%- endif %}
@@ -59,14 +59,14 @@ state.series:
   type: armature.kedro.registry_dataset.FreshnessRegistryDataset
   path_template: "{{ resource_prefix }}/state/series/{series}.json"
   step: series
-  bucket: {{ s3_bucket }}
+  bucket: {{ s3_bucket_config }}
   credentials: s3
 {%- endif %}
 state.forecasts:
   type: armature.kedro.registry_dataset.FreshnessRegistryDataset
   path_template: "{{ resource_prefix }}/state/forecasts/{series}.json"
   step: forecasts
-  bucket: {{ s3_bucket }}
+  bucket: {{ s3_bucket_config }}
   credentials: s3
 {%- if ducklake %}
 
@@ -75,7 +75,7 @@ state.cursors:
   type: armature.kedro.registry_dataset.FreshnessRegistryDataset
   path_template: "{{ resource_prefix }}/state/cursors/{step}.json"
   step: cursors
-  bucket: {{ s3_bucket }}
+  bucket: {{ s3_bucket_config }}
   credentials: s3
 {%- endif %}
 {%- if downloads %}

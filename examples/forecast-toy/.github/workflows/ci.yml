@@ -2,7 +2,8 @@ name: ci
 
 # Tests du projet par le workflow réutilisable d'armature : suite pytest, contrats
 # d'import, DAG rendus à jour, catalogue cohérent avec les paramètres, copies du socle
-# dans le chart à jour.
+# dans le chart à jour, fragment du dépôt plateforme conforme au contrat et bloc
+# d'exposition à jour.
 on:
   push:
     branches: [main]
@@ -22,4 +23,6 @@ jobs:
       kedro-namespace: forecast
       config-check: true
       chart-sync: helm/forecast-toy-pipeline
+      platform-fragment: deploy/platform
+      api-fragment: true
     secrets: inherit

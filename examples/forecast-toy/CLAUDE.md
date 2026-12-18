@@ -16,7 +16,7 @@ dépôt ne contient que ce que le projet modifie.
 | `forecast_toy/pipelines/` | nœuds et pipelines Kedro, tags (`tags.py`) |
 | `config/` | configuration Kedro : `base`, `cloud`, `local`, `test` |
 | `helm/forecast-toy-pipeline/` | chart backend (dépendance `armature-pipeline`) |
-| `deploy/platform/` | fragment à reporter dans le dépôt plateforme |
+| `deploy/platform/` | déclaration au dépôt plateforme, copiée sans modification (`armature platform check`) |
 | `docs/` | pages modifiables du site ; les pages génériques viennent du plugin |
 
 ## Règles
@@ -31,8 +31,11 @@ dépôt ne contient que ce que le projet modifie.
   `kedro forecast render-argo`.
 - Une modification de `forecast_toy/models/` se déclare au verrou méthodologique
   (`methodology lock --bump` ou `--accept`).
+- `deploy/platform/` ne porte aucune valeur d'instance (namespace, domaine, bucket,
+  registres) : seulement des variables `${…}` dans `instanceValues` et `api`.
 - Fichiers rendus, jamais modifiés à la main : `helm/forecast-toy-pipeline/files/`,
-  `helm/forecast-toy-pipeline/values.schema.json`, `forecast_toy/methodology.lock`.
+  `helm/forecast-toy-pipeline/values.schema.json`, `forecast_toy/methodology.lock`,
+  bloc `api` de `deploy/platform/project.yaml` (`kedro forecast api-fragment`).
 
 ## Conventions de code
 
@@ -50,5 +53,7 @@ uv run kedro forecast config-check -e cloud
 uv run kedro forecast render-argo --check
 uv run kedro forecast methodology check
 uv run armature chart sync --check helm/forecast-toy-pipeline
+uv run armature platform check
+uv run kedro forecast api-fragment --check
 uv run armature docs build
 ```

@@ -56,6 +56,9 @@ def test_two_runs_compute_then_skip(test_root: Path, monkeypatch: pytest.MonkeyP
     # Second run : aucune série périmée, rien recalculé, publication inchangée
     assert second["freshness/units_planned"] == 0.0 and second["forecasts/units/n_written"] == 0.0
     assert second["serving/forecasts/rows"] == first["serving/forecasts/rows"]
+    # Jeu au contrat de données, publié et audité dans la même transaction
+    dataset = "serving/datasets/forecasts_by_series/rows"
+    assert first[dataset] > 0 and second[dataset] == first[dataset]
     # Rapports de run : santé publiée, aucun contrôle en erreur
     assert all(run.data.tags.get("health") in {"ok", "warning"} for run in runs), [run.data.tags for run in runs]
     # Chaque contrôle déclaré vise une métrique émise au premier run (tout est calculé)

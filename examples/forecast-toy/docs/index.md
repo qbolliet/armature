@@ -7,7 +7,7 @@ Backend Kedro de `forecast-toy`, construit sur le socle
 2. **prévisions** — un modèle naïf saisonnier par série, recalculé seulement pour les séries
    périmées (`fit_forecasts`) ;
 3. **publication** — reconstruction du catalogue de service en une transaction
-   (`publish_serving`), lu par le frontend ;
+   (`publish_serving`), tables plates et jeux au contrat de données, lu par le frontend et exposé à l'API de lecture de la plateforme ;
 4. **maintenance** — compaction et nettoyage des catalogues DuckLake, en fin de workflow
    (`maintain_ducklake`).
 

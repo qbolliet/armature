@@ -10,11 +10,11 @@ l'arbre de travail (``armature_path``), puis :
 2. suite de tests du projet, exécution complète comprise ;
 3. contrôles du projet : DAG à jour, catalogue cohérent (``test`` et ``cloud``), copies du
    socle et verrou à jour, contrats d'import ;
-4. chart backend : dépendances, lint, rendu (valeurs par défaut et ``values-standalone``),
-   kubeconform ;
+4. chart backend : dépendances, lint, rendu (valeurs par défaut, ``values-standalone`` et
+   valeurs du fragment plateforme avec celles d'une instance fictive), kubeconform ;
 5. site du projet en mode strict ;
-6. fragment ``deploy/platform/`` : chart rendu avec ``values-cloud.yaml``, Application,
-   Secrets et, avec DuckLake, bases validés par kubeconform.
+6. fragment ``deploy/platform/`` conforme au contrat (``armature platform check``) et, avec
+   l'exposition, bloc ``api`` à jour des paramètres (``api-fragment --check``).
 
 Un projet sans DuckLake s'installe sans DuckDB, psycopg2 ni statflows.
 """
@@ -25,7 +25,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
-from typing import Dict, List
+from typing import Any, Dict, List
 
 import pytest
 import yaml
@@ -38,17 +38,47 @@ pytestmark = pytest.mark.template
 SMOKE_ROOT = REPOSITORY_ROOT / "build" / "template-smoke"
 # Chemin du socle vu depuis un projet généré
 ARMATURE_PATH = "../../.."
-# Catalogues des schémas des CRD, épinglés et lus dans l'ordre (le premier schéma trouvé
-# l'emporte) : celui des charts du dépôt d'abord, dont les schémas Argo suivent la version
-# du contrôleur visée (`synchronization.mutex`, retiré des schémas plus récents) ; un plus
-# récent ensuite, pour les CRD qu'il n'a pas (`Database` CloudNativePG, `ExternalSecret` v1)
+# Catalogue des schémas des CRD, épinglé : celui des charts du dépôt, dont les schémas Argo
+# suivent la version du contrôleur visée (`synchronization.mutex`, retiré des plus récents)
 CRD_CATALOGS = (
     "https://raw.githubusercontent.com/datreeio/CRDs-catalog/835b0c1e8d4112dd59617930f078aceb64003adf",
-    "https://raw.githubusercontent.com/datreeio/CRDs-catalog/b47880ea17febcd167ee477066b2dee882a5c37a",
 )
 CRD_SCHEMA_PATTERN = "/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json"
 # Délai d'une commande (synchronisation uv et exécution complète comprises)
 TIMEOUT_SECONDS = 1800
+# Instance fictive : valeur de chaque variable du contrat de projet que le fragment emploie
+INSTANCE = {
+    "registries.images.default": "registry.example.org/team",
+    "image.tag": "1.2.3",
+    "services.argo-workflows.version": "3.6",
+    "s3.bucket": "instance-bucket",
+    "s3.endpoint": "s3.instance.example.org",
+    "s3.region": "eu-west-3",
+}
+
+
+def _instance_values(project: Path) -> Path:
+    """Valeurs d'instance du composant, variables remplacées comme par la plateforme.
+
+    Remplacement dans les chaînes de la structure, jamais dans le texte YAML : une valeur
+    substituée reste une chaîne (``"3.6"`` n'y devient pas un nombre).
+    """
+    import re
+
+    def substitute(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: substitute(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [substitute(item) for item in value]
+        if isinstance(value, str):
+            return re.sub(r"\$\{([^}]*)\}", lambda match: INSTANCE[match.group(1)], value)
+        return value
+
+    declaration = yaml.safe_load((project / "deploy" / "platform" / "project.yaml").read_text(encoding="utf-8"))
+    path = project / "build" / "instance-values.yaml"
+    path.parent.mkdir(exist_ok=True)
+    path.write_text(yaml.safe_dump(substitute(declaration["components"]["pipeline"]["instanceValues"])), encoding="utf-8")
+    return path
 
 
 def _environment() -> Dict[str, str]:
@@ -120,8 +150,9 @@ def test_generated_project_end_to_end(case: str, smoke_source: Path) -> None:
     _run(project, *helm, "dependency", "build", chart)
     _run(project, *helm, "lint", chart)
     rendered: List[str] = []
+    instance = _instance_values(project).relative_to(project).as_posix()
     for preset, values in (("default", []), ("standalone", ["-f", f"{chart}/values-standalone.yaml"]),
-                           ("platform", ["-f", "deploy/platform/values-cloud.yaml"])):
+                           ("platform", ["-f", "deploy/platform/values/cloud.yaml", "-f", instance])):
         output = _run(project, *helm, "template", answers["project_name"], chart, "--namespace", "example", *values)
         assert "kind: WorkflowTemplate" in output and "kind: CronWorkflow" in output
         path = project / "build" / f"rendered-{preset}.yaml"
@@ -132,15 +163,16 @@ def test_generated_project_end_to_end(case: str, smoke_source: Path) -> None:
     platform_render = (project / rendered[-1]).read_text(encoding="utf-8")
     assert all(f"name: {answers['project_name']}-{name}" in platform_render for name in entry_points)
     assert ("postgres" in platform_render.lower()) is ducklake
-
-    # 6. Fragment plateforme : manifestes autonomes (le fragment de rôles est fusionné ailleurs)
-    manifests = [f"deploy/platform/{name}" for name in ("application.yaml", "external-secrets.yaml")]
-    if ducklake:
-        roles = yaml.safe_load((project / "deploy" / "platform" / "roles.yaml").read_text(encoding="utf-8"))
-        assert {role["name"] for role in roles["managed"]["roles"]} >= {f"{namespace}_writer"}
-        manifests.append("deploy/platform/databases.yaml")
+    # Image, bucket et point d'accès de l'instance, jamais ceux du template
+    assert "registry.example.org/team/" in platform_render and "instance-bucket" in platform_render
+    assert "example-bucket" not in platform_render and "s3.example.org" not in platform_render
     locations = [option for catalog in CRD_CATALOGS for option in ("-schema-location", catalog + CRD_SCHEMA_PATTERN)]
-    _run(project, *kubeconform, "-strict", "-summary", "-schema-location", "default", *locations, *rendered, *manifests)
+    _run(project, *kubeconform, "-strict", "-summary", "-schema-location", "default", *locations, *rendered)
+
+    # 6. Fragment plateforme : contrat, et bloc d'exposition à jour des paramètres
+    _run(project, "uv", "run", "armature", "platform", "check")
+    if answers.get("api_exposure", False):
+        assert "Up to date" in _run(project, "uv", "run", "kedro", namespace, "api-fragment", "--check")
 
     # 5. Site du projet (kedro-viz compris), mode strict
     _run(project, "uv", "run", "armature", "docs", "build")

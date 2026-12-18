@@ -75,8 +75,8 @@ les deux. Deux workflows ne publient jamais en même temps (mutex de publication
 
 ## Tableau de bord de trajectoires
 
-Le projet est généré avec `serving_reader: true` : `deploy/platform/roles.yaml` déclare le rôle
-`<préfixe>_reader`, en lecture seule sur le catalogue de service. Le tableau de bord (graphique
+Le projet est généré avec `serving_reader: true` : `deploy/platform/project.yaml` déclare le
+rôle `<préfixe>_reader`, en lecture seule sur le catalogue de service. Le tableau de bord (graphique
 des trajectoires de prévision par millésime) est un **frontend ajouté par le projet** : son
 propre chart, ou un frontend mutualisé de la plateforme, qui ne lit que les tables publiées.
 Voir [Ajouter un frontend](../guides/add-frontend.md).

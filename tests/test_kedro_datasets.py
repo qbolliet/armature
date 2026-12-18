@@ -188,9 +188,9 @@ def test_serving_dataset_loads_a_handle_with_its_sources() -> None:
 def test_serving_dataset_checks_identity() -> None:
     dataset = ServingCatalogDataset(location=SERVING)
     dataset.save(dataset.load())
-    demo = ServingCatalogDataset(location={**SERVING, "schema": "demo_dashboard"}).load()
+    other = ServingCatalogDataset(location={**SERVING, "schema": "staging_published"}).load()
     with pytest.raises(DatasetError, match="returned for the dataset"):
-        dataset.save(demo)
+        dataset.save(other)
     with pytest.raises(DatasetError, match="expects a ServingCatalog"):
         dataset.save(_frame())
 

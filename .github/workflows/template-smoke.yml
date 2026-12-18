@@ -3,8 +3,8 @@ name: template-smoke
 # Template copier et exemple qu'il génère. Les tests rapides (rendu, `copier update`,
 # exemple à jour du template) tournent dans `ci.yml` ; ici :
 # - smoke : un projet par jeu de réponses (avec et sans DuckLake, avec et sans
-#   téléchargements statflows, avec et sans lecteur du service, cadences mensuelle et
-#   trimestrielle), amorcé puis contrôlé de bout en bout (`uv run pytest -m template`,
+#   téléchargements statflows, avec et sans lecteur du service, avec et sans exposition à
+#   l'API, cadences mensuelle et trimestrielle), amorcé puis contrôlé de bout en bout (`uv run pytest -m template`,
 #   voir tests/template/test_template_smoke.py) ;
 # - example : `examples/forecast-toy` tel que commité, hors ligne une fois synchronisé.
 on:
@@ -40,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [monthly, quarterly-downloads, two-cadences, files]
+        case: [monthly, quarterly-downloads, two-cadences, exposure, files]
     steps:
       - uses: actions/checkout@v7
 
@@ -102,13 +102,15 @@ jobs:
           uv run kedro forecast config-check -e cloud
           uv run kedro forecast methodology check
           uv run armature chart sync --check helm/forecast-toy-pipeline
+          uv run armature platform check
+          uv run kedro forecast api-fragment --check
           uv run lint-imports
 
       - name: Chart backend
         run: |
           helm dependency build helm/forecast-toy-pipeline
           helm lint helm/forecast-toy-pipeline
-          helm template forecast-toy helm/forecast-toy-pipeline -f deploy/platform/values-cloud.yaml > /dev/null
+          helm template forecast-toy helm/forecast-toy-pipeline -f deploy/platform/values/cloud.yaml > /dev/null
 
       - name: Site (mode strict)
         run: uv run armature docs build

@@ -1,5 +1,5 @@
-# Valeurs du chart backend de {{ project_name }}. Le dépôt plateforme les complète par
-# environnement (`deploy/platform/values-cloud.yaml`) : tag d'image, version d'Argo, Secrets.
+# Valeurs du chart backend de {{ project_name }}. Un dépôt plateforme les complète par
+# environnement (`deploy/platform/`) : image, version d'Argo, bucket et point d'accès S3.
 # Le schéma `values.schema.json` (copié par `armature chart sync`) les valide au rendu.
 
 # Environnement Kedro rendu : le DAG lu est `files/dag-<kedroEnv>.yaml`
@@ -53,14 +53,17 @@ postgres:
 {%- endif %}
 mlflow:
   existingSecret: {{ resource_prefix }}-mlflow-credentials
+# Clés S3 seulement : bucket et point d'accès sont des variables (`env`). Une source dont le
+# fournisseur exige une clé ajoute ici son Secret, déclaré aussi dans `deploy/platform/`
 extraSecretEnvFrom:
   - {{ resource_prefix }}-s3-credentials
-{%- if downloads %}
-  - {{ resource_prefix }}-api-credentials
-{%- endif %}
-# Variables des pods. Le client S3 des registres exige `AWS_SESSION_TOKEN`, vide pour des clés
-# permanentes ; ligne à retirer si le Secret S3 fournit un jeton (`env` l'emporte sur lui)
+# Variables des pods. Bucket et point d'accès S3 arrivent ici, au déploiement : l'image n'en
+# contient aucun (le dépôt plateforme les remplace par ceux de son instance). Le client S3 des
+# registres exige `AWS_SESSION_TOKEN`, vide pour des clés permanentes ; ligne à retirer si le
+# Secret S3 fournit un jeton (`env` l'emporte sur lui)
 env:
+  S3_BUCKET: {{ s3_bucket }}
+  AWS_S3_ENDPOINT: {{ s3_endpoint }}
   AWS_SESSION_TOKEN: ""
 # Contrôle de pré-vol (hook PreSync d'ArgoCD, `helm test`) : variables, MLflow{{ ', PostgreSQL' if ducklake }}, S3
 preflight:

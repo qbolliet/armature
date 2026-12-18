@@ -21,6 +21,8 @@ dependencies = [
     "boto3>=1.43.34",
     "click>=8.1",
     "joblib>=1.4",
+    # Contrôle des fragments du dépôt plateforme (`armature platform check`)
+    "jsonschema>=4.23",
     "kedro>=1.6,<2",
     "narwhals>=2.22.1",
     "pandas>=3.0",
@@ -41,7 +43,7 @@ ducklake = [
 # DuckDB dès son chargement : l'extra comprend donc `ducklake`
 downloads = [
     "armature[ducklake]",
-    "statflows[s3]>=0.4.1",
+    "statflows[s3]>=0.6.0",
 ]
 mlflow = [
     "kedro-mlflow==2.0.3",
@@ -86,10 +88,11 @@ include = ["armature", "helm", "tests", "README.md", "LICENSE", "CHANGELOG.md"]
 dev = [
     "copier>=9.4",
     "import-linter>=2.1",
-    "jsonschema>=4.23",
     "moto[s3]>=5.2.3",
     "pytest>=9.1.1",
     "ruff>=0.14",
+    # Style des déclarations générées, tel qu'un dépôt plateforme le contrôle
+    "yamllint>=1.35",
 ]
 # Outils de test propres à DuckLake, hors de `dev` : duckdb-engine installe DuckDB, que le
 # contrôle du cœur sans extra ne doit pas trouver
@@ -109,7 +112,7 @@ default-groups = ["dev", "dev-ducklake"]
 override-dependencies = ["dt-ducklake-manager"]
 
 [tool.uv.sources]
-statflows = { git = "https://github.com/qbolliet/statflows", tag = "v0.4.1" }
+statflows = { git = "https://github.com/qbolliet/statflows", tag = "v0.6.0" }
 dt-ducklake-manager = { git = "https://github.com/qbolliet/dt-ducklake-manager", tag = "v0.7.1" }
 
 [tool.pytest.ini_options]

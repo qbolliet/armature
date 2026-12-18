@@ -106,6 +106,8 @@ jobs:
 | `kedro-namespace` | `""` | groupe `kedro <namespace>` : lance `render-argo --check` ; vide : sans contrôle |
 | `config-check` | `false` | lance `kedro <namespace> config-check` |
 | `chart-sync` | `""` | charts backend dont les copies du socle sont contrôlées, séparés par des espaces |
+| `platform-fragment` | `""` | dossier de la déclaration à une plateforme (`deploy/platform`) : lance `armature platform check` ; vide : sans contrôle |
+| `api-fragment` | `false` | lance `kedro <namespace> api-fragment --check` (bloc `api` de `project.yaml` à jour) |
 
 ### `reusable-helm.yml`
 

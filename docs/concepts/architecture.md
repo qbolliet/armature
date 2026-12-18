@@ -7,7 +7,7 @@ rythme ni sous la même responsabilité. `armature` n'outille que la première.
 |---|---|---|---|
 | **Backend d'un projet** | pipeline Kedro, `WorkflowTemplate` et `CronWorkflow` Argo, compte de service, contrôle de pré-vol | code du projet sur `armature` ; chart backend publié par le projet | à chaque version de l'image |
 | **Frontend d'un projet** | outil de restitution (tableau de bord, API), sa configuration, son import | chart applicatif du projet, ou frontend mutualisé de la plateforme | rare |
-| **Plateforme** | ArgoCD, PostgreSQL, serveur MLflow, contrôleur Argo Workflows, frontend mutualisé éventuel | dépôt de déploiement (GitOps) | rare ; partagé par tous les projets |
+| **Plateforme** | ArgoCD, PostgreSQL, serveur MLflow, contrôleur Argo Workflows, API de lecture ou frontend mutualisés éventuels | dépôt de déploiement (GitOps) | rare ; partagé par tous les projets |
 
 ```mermaid
 flowchart TB
@@ -22,7 +22,7 @@ flowchart TB
     CF[chart frontend]
   end
   subgraph pf[Dépôt plateforme]
-    APP[Applications ArgoCD<br/>version du chart, tag d'image,<br/>valeurs d'environnement]
+    APP[Applications ArgoCD<br/>déclaration du projet copiée,<br/>tag d'image, valeurs d'instance]
     SV[services partagés<br/>PostgreSQL, MLflow, Argo Workflows]
   end
   P --> A
@@ -47,7 +47,9 @@ flowchart TB
 - Le projet importe `armature` et ses paquets de méthodologie ; rien ne l'importe.
 - Le dépôt plateforme ne contient pas de code. Il ne référence que des **artefacts publiés**
   (charts OCI, tags d'image) et aucun dépôt de code ne le connaît : un projet expose seulement
-  ce qu'il attend de la plateforme ([contrat plateforme](../platform-contract.md)).
+  ce qu'il attend de la plateforme, dans une déclaration versionnée copiée telle quelle
+  ([contrat plateforme](../platform-contract.md)). `armature` ne suppose aucun dépôt
+  plateforme : le même chart s'installe par toute Application ArgoCD ou par Helm.
 
 ## Pourquoi le frontend n'est pas gabarisé
 
@@ -58,9 +60,10 @@ le socle d'un squelette qui vise aussi l'apprentissage automatique ou les règle
 une abstraction sans second utilisateur.
 
 Le **contrat backend → frontend** se limite donc au catalogue de service : tables DuckLake des
-schémas publiés, lues avec un rôle PostgreSQL **en lecture seule** propre au projet
-(`<préfixe>_reader`) et des identifiants S3 en lecture. Aucune ressource du frontend ne
-référence une ressource du backend. Voir [publication de service](serving.md) et
+schémas publiés, et datasets au contrat pour une API qui le suit, lus avec un rôle PostgreSQL
+**en lecture seule** propre au projet (`<préfixe>_reader`) et des identifiants S3 en lecture.
+Aucune ressource du frontend ne référence une ressource du backend. Voir
+[publication de service](serving.md), [exposer ses résultats](../guides/expose-results.md) et
 [ajouter un frontend](../guides/add-frontend.md).
 
 ## Pourquoi un dépôt plateforme séparé

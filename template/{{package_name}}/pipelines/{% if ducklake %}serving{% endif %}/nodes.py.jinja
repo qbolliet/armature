@@ -2,8 +2,10 @@
 
 The serving catalog is what a frontend reads (a dashboard, another project):
 its tables are rebuilt in one transaction from the source catalogs, attached
-read-only, by the SQL templates of ``serving.TABLES``. A failed publication is
-rolled back whole: readers keep the previous state.
+read-only, by the SQL templates of ``serving.TABLES``, and so are the datasets
+at the data contract of ``serving.DATASETS``, if any (self-described schemas
+that a generic reader queries without knowing the project). A failed
+publication is rolled back whole: readers keep the previous state.
 """
 # Importation des modules
 # Modules de base
@@ -50,7 +52,7 @@ def publish_serving_node(
     serving: Mapping[str, Any],
     tracking: Mapping[str, Any],
 ) -> Dict[str, Any]:
-    """Publish the serving tables in one transaction.
+    """Publish the serving tables and datasets in one transaction.
 
     Args:
         observations: Handle of the observations (received for the lineage).
@@ -58,7 +60,8 @@ def publish_serving_node(
         catalogs: Factory of the written handles (``ducklake.catalogs``).
         series: The ``series`` parameters (location of the observations).
         forecasts: The ``forecasts`` parameters (location of the forecasts).
-        serving: The ``serving`` parameters (``LOCATION``, ``TABLES``).
+        serving: The ``serving`` parameters (``LOCATION``, ``TABLES``, optional
+            ``DATASETS``).
         tracking: ``tracking`` parameters (report of the run).
 
     Returns:
@@ -70,5 +73,8 @@ def publish_serving_node(
     reporting = node_reporting(NODE, tracking, sections=SECTIONS)
     parameters = {"series": series, "forecasts": forecasts}
     catalog = catalogs.serving(location(serving), serving_sources(parameters))
-    result = publish_serving(serving["TABLES"], serving_context(parameters), catalog, tracker=reporting.step_tracker)
+    result = publish_serving(
+        serving["TABLES"], serving_context(parameters), catalog,
+        datasets=serving.get("DATASETS"), tracker=reporting.step_tracker,
+    )
     return finish_step(result, outputs={"catalog": catalog}, reporting=reporting)

@@ -3,14 +3,16 @@
 The catalog and the parameters both describe where the data lives: the
 catalog for Kedro, the parameters for the nodes. This module states, from the
 parameters, what each dataset must designate; the command fails on any
-difference, before anything is deployed.
+difference, before anything is deployed.{% if ducklake %} It also checks the declarations of
+the datasets at the data contract of the serving parameters.{% endif %}
 """
 # Importation des modules
 # Modules de base
-from typing import Any, Dict, Mapping
+from typing import Any, Dict, {% if ducklake %}List, {% endif %}Mapping
 
 # Socle
-from armature.kedro.config_check import ExpectedRegistry{% if ducklake %}, ExpectedServing{% endif %}
+from armature.kedro.config_check import ExpectedRegistry{% if ducklake %}, ExpectedServing
+from armature.serving import dataset_declaration_errors{% endif %}
 
 # Modules du package
 from {{ package_name }}.locations import location{% if ducklake %}, serving_sources{% endif %}
@@ -44,3 +46,22 @@ def expected_datasets(parameters: Mapping[str, Any]) -> Dict[str, Any]:
     )
 {%- endif %}
     return expected
+{%- if ducklake %}
+
+
+# Contrôle des jeux au contrat de données
+def serving_checks(parameters: Mapping[str, Any], config: Any) -> List[str]:
+    """Check the dataset declarations of ``serving.DATASETS``, without connection.
+
+    Args:
+        parameters: Project parameters of the checked environment.
+        config: Configuration loader (unused).
+
+    Returns:
+        One message per invalid declaration.
+    """
+    serving = parameters["serving"]
+    return dataset_declaration_errors(
+        serving.get("DATASETS"), tables=serving["TABLES"], reserved_schemas=[serving["LOCATION"]["schema"]]
+    )
+{%- endif %}

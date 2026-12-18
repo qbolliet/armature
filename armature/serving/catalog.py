@@ -1,22 +1,28 @@
-"""Serving catalog: DuckLake tables read directly by a BI tool.
+"""Serving catalog: DuckLake tables read by a frontend, a BI tool or a read API.
 
-The serving layer is a dedicated DuckLake catalog the dashboards read without
-any intermediate API: its tables must therefore change atomically, and only
-when a publication fully succeeded.
+The serving layer is a dedicated DuckLake catalog its readers query directly:
+its tables must therefore change atomically, and only when a publication fully
+succeeded. It holds flat tables (one schema, columns known to their reader)
+and, optionally, datasets at the data contract (one self-described schema
+each, see :mod:`armature.serving.dataset`).
 
 :class:`ServingCatalog` is a lazy handle: nothing connects at instantiation.
 :meth:`ServingCatalog.connect` opens one DuckDB session that attaches the
 serving catalog for writing and the source catalogs of the project
-``READ_ONLY``, so the serving queries reference them by alias. :meth:`ServingCatalog.publish` materialises every
-table of a publication in **one** transaction: a concurrent reader (the BI tool)
-keeps seeing the previous snapshot until ``COMMIT``, and any failure rolls the
-whole publication back.
+``READ_ONLY``, so the serving queries reference them by alias.
+:meth:`ServingCatalog.publish` materialises every table and every dataset of a
+publication in **one** transaction, the datasets audited before ``COMMIT``: a
+concurrent reader keeps seeing the previous snapshot until ``COMMIT``, and any
+failure rolls the whole publication back.
 
 Behaviour checked on DuckDB 1.5.3 with a file catalog:
 ``CREATE OR REPLACE TABLE … LIMIT 0`` + ``ALTER TABLE … SET PARTITIONED BY`` +
 ``INSERT … ORDER BY`` on several tables inside one transaction, snapshot
 isolation of a concurrent reader, full ``ROLLBACK``, ``DELETE`` + ``INSERT`` of
-some partitions, and file pruning on the partition column.
+some partitions, and file pruning on the partition column. Checked on DuckDB
+2.0 with ``dt-ducklake-manager`` 0.7.1: the three tables of several datasets
+dropped and recreated by its builder inside that same transaction, invisible
+to a concurrent reader until ``COMMIT``, restored whole by ``ROLLBACK``.
 """
 # Importation des modules
 # Modules de base
@@ -28,6 +34,7 @@ from typing import Any, Callable, Dict, Iterator, Mapping, Optional, Sequence, S
 
 # Modules du package
 from armature.ducklake import DuckLakeLocation, build_connector
+from armature.serving.dataset import DatasetSpec, DatasetStats, audit_dataset, write_dataset
 
 # Logger
 logger = logging.getLogger(__name__)
@@ -41,8 +48,9 @@ class ServingPublicationError(RuntimeError):
     """Raised when a publication fails; the whole transaction was rolled back.
 
     Attributes:
-        table: Name of the serving table being written when the failure
-            occurred (``None`` for a failure outside a table, e.g. at commit).
+        table: Name of the serving table or dataset being written or audited
+            when the failure occurred (``None`` for a failure outside them,
+            e.g. at commit).
     """
 
     def __init__(self, message: str, table: Optional[str] = None) -> None:
@@ -238,12 +246,13 @@ class ServingCatalog:
         return [row[:2] for row in produced] == [row[:2] for row in existing]
 
     # Méthode de comptage des fichiers de données d'une table
-    def count_files(self, conn: Any, table: str) -> int:
+    def count_files(self, conn: Any, table: str, schema: Optional[str] = None) -> int:
         """Return the number of Parquet data files of a serving table.
 
         Args:
             conn: Open session.
             table: Serving table name.
+            schema: Schema of the table; the serving schema when ``None``.
 
         Returns:
             Number of files listed by ``ducklake_list_files``.
@@ -251,7 +260,7 @@ class ServingCatalog:
         return int(
             conn.execute(
                 "SELECT count(*) FROM ducklake_list_files(?, ?, schema => ?)",
-                [self.location.catalog_alias, table, self.location.schema],
+                [self.location.catalog_alias, table, schema or self.location.schema],
             ).fetchall()[0][0]
         )
 
@@ -315,13 +324,19 @@ class ServingCatalog:
         prelude: Sequence[str] = (),
         before_commit: Optional[Callable[[Any], None]] = None,
         conn: Any = None,
+        datasets: Sequence[DatasetSpec] = (),
+        dataset_stats: Optional[Dict[str, DatasetStats]] = None,
     ) -> Dict[str, TableStats]:
-        """Publish every table in a single transaction.
+        """Publish every table and every dataset in a single transaction.
 
         ``full`` recreates each table (schema, partitioning, sorted insert);
         ``by_year`` deletes then reinserts the requested years of the
         partitioned tables whose columns are unchanged, and recreates every
-        other table (``full`` fallback).
+        other table (``full`` fallback). The datasets are written after the
+        tables (a dataset may read one of them) and always rewritten whole,
+        then audited: any issue of severity ``high`` or ``critical`` (repeated
+        primary key, code with two labels, metadata inconsistent with the
+        table) rolls the whole publication back.
 
         Args:
             tables: Tables to publish, written in order.
@@ -332,12 +347,17 @@ class ServingCatalog:
                 ``COMMIT`` (controls; an exception rolls everything back).
             conn: Open session (see :meth:`connect`); a session is opened and
                 closed when ``None``.
+            datasets: Datasets at the data contract, one schema each.
+            dataset_stats: Mapping filled with the statistics of every
+                dataset (:class:`~armature.serving.dataset.DatasetStats`),
+                once committed.
 
         Returns:
             Mapping table name -> :class:`TableStats`.
 
         Raises:
-            ValueError: If ``mode`` is unknown, or ``by_year`` without years.
+            ValueError: If ``mode`` is unknown, ``by_year`` without years, or
+                a dataset takes the serving schema or a name given twice.
             ServingPublicationError: If any statement fails; the transaction
                 was rolled back and the previous state is intact.
         """
@@ -346,6 +366,12 @@ class ServingCatalog:
             raise ValueError(f"Unknown serving mode '{mode}', expected one of {MODES}")
         if mode == "by_year" and not years:
             raise ValueError("The by_year mode requires a non-empty list of years")
+        names = [spec.name for spec in datasets]
+        if self.location.schema in names or len(set(names)) != len(names):
+            raise ValueError(
+                f"Datasets {names}: one schema each, distinct from the serving schema "
+                f"'{self.location.schema}'"
+            )
 
         if conn is None:
             with self.connect() as own:
@@ -356,6 +382,8 @@ class ServingCatalog:
                     prelude=prelude,
                     before_commit=before_commit,
                     conn=own,
+                    datasets=datasets,
+                    dataset_stats=dataset_stats,
                 )
 
         # Macros de session (hors transaction)
@@ -363,6 +391,7 @@ class ServingCatalog:
             conn.execute(statement)
 
         stats: Dict[str, TableStats] = {}
+        written: Dict[str, DatasetStats] = {}
         current: Optional[str] = None
         conn.execute("BEGIN TRANSACTION")
         try:
@@ -373,6 +402,18 @@ class ServingCatalog:
                     f"Table '{spec.name}' écrite ({stats[spec.name].mode}) : "
                     f"{stats[spec.name].rows} ligne(s)."
                 )
+            for dataset in datasets:
+                current = dataset.name
+                written[dataset.name] = write_dataset(conn, self.location.catalog_alias, dataset)
+                logger.info(f"Jeu '{dataset.name}' écrit : {written[dataset.name].rows} ligne(s).")
+            # Audit avant COMMIT : un jeu non conforme n'est jamais visible d'un lecteur
+            for dataset in datasets:
+                current = dataset.name
+                started = time.perf_counter()
+                issues = audit_dataset(conn, self.location.catalog_alias, dataset.name)
+                if issues:
+                    raise ValueError("audit of the dataset failed: " + "; ".join(issues))
+                written[dataset.name].seconds += time.perf_counter() - started
             current = None
             if before_commit is not None:
                 before_commit(conn)
@@ -391,4 +432,6 @@ class ServingCatalog:
         # Nombre de fichiers : visible une fois la transaction validée
         for name, table_stats in stats.items():
             table_stats.files = self.count_files(conn, name)
+        if dataset_stats is not None:
+            dataset_stats.update(written)
         return stats

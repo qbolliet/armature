@@ -12,7 +12,10 @@ project commands of the ``kedro`` CLI. A project builds that group with
 * ``methodology`` — checks or updates the methodological lock (when the
   project declares one);
 * ``invalidate-freshness`` — invalidates fingerprints of a freshness registry
-  (when the project declares its invalidable steps).
+  (when the project declares its invalidable steps);
+* ``api-fragment`` — writes, or checks with ``--check``, the block of the
+  platform fragment that exposes catalogs of the project to a shared read API
+  (when the project declares that exposure).
 
 The module also defines the ``run`` command executed by ``python -m
 <package>``: Kedro's ``find_run_command`` looks for a ``run`` attribute in
@@ -373,6 +376,45 @@ def _invalidate_command(invalidation: Any) -> click.Command:
     )
 
 
+# Commande du bloc d'exposition du fragment plateforme
+def _api_fragment_command(namespace: str, exposure: Any) -> click.Command:
+    """Build the ``api-fragment`` command from the exposure declared by the project."""
+
+    @click.command(name="api-fragment")
+    @click.option(
+        "--env", "-e", "env", default=exposure.environment, show_default=True,
+        help="Kedro environment whose parameters describe the exposed catalogs.",
+    )
+    @click.option("--check", is_flag=True, help="Only report a stale block (exit code 1), write nothing.")
+    def api_fragment(env: str, check: bool) -> None:
+        """Write the exposure block of the platform fragment from the parameters.
+
+        The block (environments.<env>.api.catalogs of deploy/platform/project.yaml)
+        lies between two marker comments; the rest of the file is kept as is.
+
+        Raises:
+            click.ClickException: If the markers are missing or, with --check,
+                if the block is stale.
+        """
+        from armature.deploy.platform import update_api_block
+        from armature.kedro.config import project_path
+
+        with _project_context(env) as (_, context):
+            catalogs = exposure.catalogs(context.config_loader["parameters"])
+        path = project_path() / exposure.fragment
+        try:
+            changed = update_api_block(path, catalogs, check=check)
+        except (FileNotFoundError, ValueError) as error:
+            raise click.ClickException(str(error)) from error
+        if changed and check:
+            raise click.ClickException(
+                f"{exposure.fragment.as_posix()}: exposure block stale (run `kedro {namespace} api-fragment`)"
+            )
+        click.echo(f"{'Written' if changed else 'Up to date:'} {exposure.fragment.as_posix()}")
+
+    return api_fragment
+
+
 # Fabrique du groupe de commandes d'un projet
 def make_cli(
     namespace: str,
@@ -381,6 +423,7 @@ def make_cli(
     extra_checks: Sequence[ConfigCheck] = (),
     lock: Optional[Any] = None,
     invalidation: Optional[Any] = None,
+    api_exposure: Optional[Any] = None,
     extra_commands: Sequence[click.Command] = (),
 ) -> click.Group:
     """Build the command group of a project, loaded by Kedro from ``<package>.cli``.
@@ -399,6 +442,9 @@ def make_cli(
         invalidation: Declarations of the invalidable steps
             (:class:`armature.kedro.invalidation.Invalidation`); the
             ``invalidate-freshness`` command exists only when they are given.
+        api_exposure: Catalogs of the project exposed to the shared read
+            API of a platform (:class:`armature.deploy.platform.ApiExposure`):
+            adds ``api-fragment``.
         extra_commands: Commands of the project added to the group.
 
     Returns:
@@ -426,6 +472,8 @@ def make_cli(
         group.add_command(_methodology_command(lock))
     if invalidation is not None:
         group.add_command(_invalidate_command(invalidation))
+    if api_exposure is not None:
+        group.add_command(_api_fragment_command(namespace, api_exposure))
     for command in extra_commands:
         group.add_command(command)
     return cli

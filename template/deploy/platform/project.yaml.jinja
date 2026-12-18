@@ -1,0 +1,92 @@
+# Déclaration de {{ project_name }} à un dépôt plateforme (contrat de projet, version 1). Ce
+# dossier se copie sans modification dans `projects/{{ project_name }}/` du dépôt plateforme : il
+# ne porte aucune valeur d'instance (namespace, domaine, bucket, registres), seulement des
+# variables `${…}`, remplacées dans `instanceValues`{% if api_exposure %} et `api`{% endif %}. Contrôle : `armature platform check`.
+contractVersion: 1
+name: {{ project_name }}
+description: Backend Kedro de {{ project_name }}
+
+components:
+  pipeline:
+    description: Pipeline Kedro ordonnancé par Argo Workflows (WorkflowTemplate, CronWorkflow, pré-vol)
+    # Chart publié par le projet à chaque étiquette, à la version du projet
+    chart: {name: {{ chart_name }}, version: 0.1.0}
+    requires: [{% if ducklake %}postgresql, {% endif %}mlflow, argo-workflows]
+    # Valeurs qui varient d'une instance à l'autre, aux noms des valeurs du chart
+    instanceValues:
+      image:
+        repository: "${registries.images.default}/{{ image_basename }}"
+        tag: "${image.tag}"
+      argo:
+        version: "${services.argo-workflows.version}"
+      # Bucket et point d'accès lus par la configuration du projet : l'image n'en contient aucun
+      env:
+        S3_BUCKET: "${s3.bucket}"
+        AWS_S3_ENDPOINT: "${s3.endpoint}"
+        AWS_DEFAULT_REGION: "${s3.region}"
+      preflight:
+        s3Path: "s3://${s3.bucket}/{{ resource_prefix }}/"
+
+environments:
+  cloud:
+    description: Production
+    sync: manual
+    components:
+      pipeline:
+        # Nom de release stable : les noms des ressources en dépendent
+        release: {{ resource_prefix }}
+        valueFiles: [values/cloud.yaml]
+{%- if api_exposure %}
+    # Catalogue de service exposé à l'API de lecture de la plateforme, lu avec le rôle de
+    # lecture seule : bloc écrit par `kedro {{ kedro_namespace }} api-fragment`
+    # >>> api-fragment : bloc généré, à ne pas modifier à la main
+    api:
+      catalogs:
+        {{ db_prefix }}_serving:
+          database: {{ db_prefix }}_serving
+          dataPath: s3://${s3.bucket}/{{ resource_prefix }}/datasets/serving/
+          schemas:
+          - forecasts_by_series
+          postgres:
+            existingSecret: {{ resource_prefix }}-reader-password
+            userKey: username
+            passwordKey: password
+    # <<< api-fragment
+{%- endif %}
+{%- if ducklake %}
+    # Une base par catalogue DuckLake, propriété du rôle d'écriture
+    databases:
+{%- for catalog in ["series", "forecasts", "serving"] %}
+      - {name: {{ db_prefix }}_{{ catalog }}, owner: {{ db_prefix }}_writer}
+{%- endfor %}
+{%- endif %}
+{%- if ducklake %}
+
+roles:
+  - name: {{ db_prefix }}_writer
+    description: Écriture par le pipeline, propriétaire des bases des catalogues
+    access: owner
+    connectionLimit: 20
+    passwordSecret: {{ resource_prefix }}-writer-password
+{%- if reader_role %}
+  - name: {{ db_prefix }}_reader
+    description: Lecture seule du catalogue de service{% if serving_reader %} par le frontend{% endif %}{% if serving_reader and api_exposure %} et{% endif %}{% if api_exposure %} par l'API{% endif %}
+    access: read
+    connectionLimit: 10
+    passwordSecret: {{ resource_prefix }}-reader-password
+{%- endif %}
+{%- endif %}
+
+# Secrets attendus dans le namespace : noms et clés, jamais de valeur
+secrets:
+{%- if ducklake %}
+  - name: {{ resource_prefix }}-postgres-credentials
+    description: Compte d'écriture des catalogues DuckLake (`postgres.existingSecret` du chart)
+    keys: [PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE, PGADMINUSER]
+{%- endif %}
+  - name: {{ resource_prefix }}-s3-credentials
+    description: Clés d'accès au bucket de l'instance (`extraSecretEnvFrom` du chart)
+    keys: [AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY]
+  - name: {{ resource_prefix }}-mlflow-credentials
+    description: Adresse et identifiants du serveur de suivi (`mlflow.existingSecret` du chart)
+    keys: [MLFLOW_TRACKING_URI, MLFLOW_TRACKING_USERNAME, MLFLOW_TRACKING_PASSWORD]

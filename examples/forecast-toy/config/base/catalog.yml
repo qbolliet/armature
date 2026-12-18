@@ -11,35 +11,35 @@ ducklake.catalogs:
 series.observations:
   type: armature.kedro.datasets.DuckLakeTableDataset
   credentials: ducklake
-  location: {dbname: forecast_toy_series, catalog_alias: series, schema: observations, bucket: example-bucket, data_path: forecast-toy/datasets/series/}
+  location: {dbname: forecast_toy_series, catalog_alias: series, schema: observations, bucket: "${forecast.env:S3_BUCKET,example-bucket}", data_path: forecast-toy/datasets/series/}
 
 # Prévisions, toutes origines conservées
 forecasts.table:
   type: armature.kedro.datasets.DuckLakeTableDataset
   credentials: ducklake
-  location: {dbname: forecast_toy_forecasts, catalog_alias: forecasts, schema: forecasts, bucket: example-bucket, data_path: forecast-toy/datasets/forecasts/}
+  location: {dbname: forecast_toy_forecasts, catalog_alias: forecasts, schema: forecasts, bucket: "${forecast.env:S3_BUCKET,example-bucket}", data_path: forecast-toy/datasets/forecasts/}
 
 # Catalogue de service : lu par un frontend, sources attachées en lecture seule
 serving.tables:
   type: armature.kedro.datasets.ServingCatalogDataset
   credentials: ducklake
-  location: {dbname: forecast_toy_serving, catalog_alias: serving, schema: published, bucket: example-bucket, data_path: forecast-toy/datasets/serving/}
+  location: {dbname: forecast_toy_serving, catalog_alias: serving, schema: published, bucket: "${forecast.env:S3_BUCKET,example-bucket}", data_path: forecast-toy/datasets/serving/}
   sources:
-    series: {dbname: forecast_toy_series, catalog_alias: series, schema: observations, bucket: example-bucket, data_path: forecast-toy/datasets/series/}
-    forecasts: {dbname: forecast_toy_forecasts, catalog_alias: forecasts, schema: forecasts, bucket: example-bucket, data_path: forecast-toy/datasets/forecasts/}
+    series: {dbname: forecast_toy_series, catalog_alias: series, schema: observations, bucket: "${forecast.env:S3_BUCKET,example-bucket}", data_path: forecast-toy/datasets/series/}
+    forecasts: {dbname: forecast_toy_forecasts, catalog_alias: forecasts, schema: forecasts, bucket: "${forecast.env:S3_BUCKET,example-bucket}", data_path: forecast-toy/datasets/forecasts/}
 
 # Registres de fraîcheur, un fragment JSON par série
 state.series:
   type: armature.kedro.registry_dataset.FreshnessRegistryDataset
   path_template: "forecast-toy/state/series/{series}.json"
   step: series
-  bucket: example-bucket
+  bucket: "${forecast.env:S3_BUCKET,example-bucket}"
   credentials: s3
 state.forecasts:
   type: armature.kedro.registry_dataset.FreshnessRegistryDataset
   path_template: "forecast-toy/state/forecasts/{series}.json"
   step: forecasts
-  bucket: example-bucket
+  bucket: "${forecast.env:S3_BUCKET,example-bucket}"
   credentials: s3
 
 # Curseurs des étapes aval : la maintenance n'expire jamais un instantané encore à lire
@@ -47,7 +47,7 @@ state.cursors:
   type: armature.kedro.registry_dataset.FreshnessRegistryDataset
   path_template: "forecast-toy/state/cursors/{step}.json"
   step: cursors
-  bucket: example-bucket
+  bucket: "${forecast.env:S3_BUCKET,example-bucket}"
   credentials: s3
 
 # Suivi : métriques et tables de chaque nœud dans le run MLflow de sa tâche

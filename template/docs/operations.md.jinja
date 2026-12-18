@@ -46,6 +46,8 @@ forecasts --series S01` marque les séries périmées pour la prochaine cadence.
 
 ## Déploiement
 
-Le dossier `deploy/platform/` est le fragment à reporter dans le dépôt plateforme
-(Application ArgoCD, valeurs d'environnement{{ ', bases et rôles PostgreSQL' if ducklake }}, Secrets attendus).
-Une nouvelle version se déploie par une PR de ce dépôt (`targetRevision` et `image.tag`).
+Le dossier `deploy/platform/` déclare le backend à un dépôt plateforme, où il se copie sans
+modification (composant, environnement `cloud`{{ ', bases et rôles PostgreSQL' if ducklake }}, Secrets attendus).
+Une nouvelle version se déploie par une PR de ce dépôt : étiquette d'image dans le fichier
+d'instance et, si le chart a changé, sa version. Le bucket et le point d'accès S3 viennent de
+l'instance (variables `S3_BUCKET` et `AWS_S3_ENDPOINT` des pods) : l'image n'en contient aucun.

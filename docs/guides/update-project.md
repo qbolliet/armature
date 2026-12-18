@@ -19,6 +19,27 @@ avec son défaut. Pour changer une réponse : `copier update --trust --data serv
 La question `use_statflows_downloads` s'appelle `downloads` depuis la version 0.3 : la mise à jour
 reprend l'ancienne réponse, et un projet existant garde DuckLake (`storage: ducklake`).
 
+### Depuis la version 0.3
+
+La version 0.4 remplace le fragment de dépôt plateforme par une déclaration au contrat de
+projet, copiée sans modification. `copier update` :
+
+- supprime `deploy/platform/{application,databases,roles,external-secrets,values-cloud}.yaml`
+  et ajoute `deploy/platform/project.yaml` et `deploy/platform/values/cloud.yaml` ;
+- lit le bucket et le point d'accès S3 dans les pods (`S3_BUCKET`, `AWS_S3_ENDPOINT` des
+  valeurs du chart, résolveur `<namespace>.env` de `config/base`), avec les réponses du template
+  pour défaut ;
+- retire de `extraSecretEnvFrom` le secret `<préfixe>-api-credentials`, inutile aux fournisseurs
+  sans clé : un projet qui en a besoin le remet, et le déclare dans `project.yaml` ;
+- pose les nouvelles questions `s3_endpoint` (défaut `s3.example.org`, à remplacer par le point
+  d'accès du projet) et `api_exposure` (non) ;
+- ajoute `platform-fragment: deploy/platform` à la CI.
+
+Un projet qui avait adapté les anciens manifestes reporte ses changements dans `project.yaml`
+(`uv run armature platform check` le contrôle), puis recopie `deploy/platform/` dans le dépôt
+plateforme. La déclaration ne change ni les empreintes ni les registres : aucune unité n'est
+recalculée.
+
 ## Conflits
 
 Un fichier modifié par le projet **et** par le template au même endroit reçoit des marqueurs de

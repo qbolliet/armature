@@ -45,6 +45,7 @@ source_modules =
     armature.deploy
     armature.deploy.chart
     armature.deploy.config
+    armature.deploy.platform
     armature.deploy.preflight
     armature.deploy.render
     armature.docs_site

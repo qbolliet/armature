@@ -15,7 +15,8 @@ environment of the settings, as for ``kedro run``.
 
 Two configuration resolvers are registered by the project settings (see
 :func:`armature.kedro.settings.project_settings`): :func:`resolve_tracking_env`
-reads the description of the MLflow tracking set in the pods, and
+reads the description of the MLflow tracking and the object storage set in the
+pods, and
 :class:`EnvironmentRootResolver` the temporary root of an isolated test
 environment.
 """
@@ -30,6 +31,9 @@ import os
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Dict, Mapping, Optional
+
+# Modules du package
+from armature.freshness.storage import S3_BUCKET_VARIABLE, S3_ENVIRONMENT
 
 # Variable d'environnement de sélection de l'environnement Kedro (comme `kedro run`)
 KEDRO_ENV_VARIABLE = "KEDRO_ENV"
@@ -179,48 +183,57 @@ class EnvironmentRootResolver:
 # posée dans les pods par le rendu Argo (aucune n'est un secret ; les identifiants du
 # serveur restent dans les credentials)
 TRACKING_ENV_VARIABLES = frozenset({"MLFLOW_TRACKING_URI", "MLFLOW_EXPERIMENT_NAME", "WORKFLOW_ID"})
+# Stockage objet posé au déploiement : bucket et point d'accès, ni l'un ni l'autre secret.
+# Une même image se déploie ainsi sur n'importe quelle instance
+STORAGE_ENV_VARIABLES = frozenset({S3_BUCKET_VARIABLE, S3_ENVIRONMENT["endpoint_url"]})
+# Ensemble des variables lisibles par le résolveur `<namespace>.env`
+READABLE_ENV_VARIABLES = TRACKING_ENV_VARIABLES | STORAGE_ENV_VARIABLES
 
 
-# Résolveur de configuration des variables du suivi MLflow
+# Résolveur de configuration des variables de déploiement
 def resolve_tracking_env(
     name: str,
     default: Optional[str] = None,
     environ: Optional[Mapping[str, str]] = None,
 ) -> Optional[str]:
-    """Return a tracking variable of the environment, for ``mlflow.yml``.
+    """Return a deployment variable of the environment, for the configuration.
 
     Registered by the project settings as the configuration resolver
     ``<namespace>.env`` (``${<namespace>.env:MLFLOW_TRACKING_URI,null}``).
     Kedro withholds ``oc.env`` outside the credentials so that no secret
-    reaches the parameters; this resolver only reads the tracking server URI,
-    the experiment name and the workflow identifier, which the Argo rendering
-    sets in every pod.
+    reaches the parameters; this resolver only reads variables that are not
+    secrets: the tracking server URI, the experiment name and the workflow
+    identifier, which the Argo rendering sets in every pod, and the bucket
+    (``S3_BUCKET``) and endpoint (``AWS_S3_ENDPOINT``) of the object storage,
+    set at deployment so that the image holds neither.
 
     Args:
-        name: Variable name, one of :data:`TRACKING_ENV_VARIABLES`.
-        default: Value when the variable is unset or empty.
+        name: Variable name, one of :data:`READABLE_ENV_VARIABLES`.
+        default: Value returned when the variable is unset or empty.
         environ: Environment mapping; ``os.environ`` when ``None``.
 
     Returns:
         The value of the variable, else ``default``.
 
     Raises:
-        KeyError: If ``name`` is not a tracking variable.
+        KeyError: If ``name`` is not a readable variable.
 
     Examples:
         >>> resolve_tracking_env("WORKFLOW_ID", "local", {"WORKFLOW_ID": "wf-1"})
         'wf-1'
         >>> resolve_tracking_env("MLFLOW_EXPERIMENT_NAME", "example-local", {})
         'example-local'
+        >>> resolve_tracking_env("S3_BUCKET", "example-bucket", {"S3_BUCKET": "other-bucket"})
+        'other-bucket'
         >>> resolve_tracking_env("PGPASSWORD", None, {})
         Traceback (most recent call last):
         ...
-        KeyError: "'PGPASSWORD' is not readable outside the credentials: expected one of ['MLFLOW_EXPERIMENT_NAME', 'MLFLOW_TRACKING_URI', 'WORKFLOW_ID']"
+        KeyError: "'PGPASSWORD' is not readable outside the credentials: expected one of ['AWS_S3_ENDPOINT', 'MLFLOW_EXPERIMENT_NAME', 'MLFLOW_TRACKING_URI', 'S3_BUCKET', 'WORKFLOW_ID']"
     """
-    if name not in TRACKING_ENV_VARIABLES:
+    if name not in READABLE_ENV_VARIABLES:
         raise KeyError(
             f"{name!r} is not readable outside the credentials: expected one of "
-            f"{sorted(TRACKING_ENV_VARIABLES)}"
+            f"{sorted(READABLE_ENV_VARIABLES)}"
         )
     value = (os.environ if environ is None else environ).get(name)
     return value if value else default
@@ -239,8 +252,8 @@ def resolve_env(env: Optional[str] = None, package: Optional[str] = None) -> str
         The environment name.
 
     Examples:
-        >>> resolve_env("demo")
-        'demo'
+        >>> resolve_env("staging")
+        'staging'
     """
     if env:
         return env

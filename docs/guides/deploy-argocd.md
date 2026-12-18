@@ -1,8 +1,14 @@
 # Déployer par ArgoCD
 
-Dans le modèle GitOps, le dépôt plateforme décrit une **Application ArgoCD** par projet et par
+Dans le modèle GitOps, un dépôt décrit une **Application ArgoCD** par projet et par
 environnement. Elle référence le chart backend publié et ses valeurs d'environnement. Déployer
 une nouvelle version revient à changer une ligne de ce dépôt : version du chart, tag d'image.
+
+Un dépôt plateforme qui suit le contrat de projet écrit lui-même cette Application à partir de
+`deploy/platform/` ([Déclarer le projet dans un dépôt plateforme](declare-platform.md)). Cette
+page sert à tout autre ArgoCD : l'Application s'écrit à la main, et le dossier
+`deploy/platform/` du projet reste une liste de ce qu'il faut fournir (bases, rôles, secrets,
+valeurs d'instance).
 
 ## Application type
 
@@ -30,6 +36,8 @@ spec:
         postgres: {existingSecret: example-postgres-credentials}
         mlflow: {existingSecret: example-mlflow-credentials}
         extraSecretEnvFrom: [example-s3-credentials]
+        # Bucket et point d'accès lus par la configuration du projet dans les pods
+        env: {S3_BUCKET: example-bucket, AWS_S3_ENDPOINT: s3.example.org, AWS_DEFAULT_REGION: eu-west-3}
         preflight: {s3Path: "s3://example-bucket/example/"}
   syncPolicy:
     automated: {prune: true, selfHeal: true}
@@ -68,6 +76,7 @@ spec:
 
 ## Voir aussi
 
+- [Déclarer le projet dans un dépôt plateforme](declare-platform.md)
 - [Déployer sans ArgoCD (Helm)](deploy-helm.md)
 - [Chart bibliothèque backend](../concepts/library-chart.md)
 - [Contrat plateforme](../platform-contract.md)

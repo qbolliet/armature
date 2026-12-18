@@ -1,10 +1,14 @@
 # Publication de service
 
-La couche de service est un **catalogue DuckLake dédié** que l'outil de restitution (BI)
-lit directement, sans API intermédiaire. Le pipeline produit des tables analytiques
-normalisées ; un tableau de bord a besoin de tables larges, libellées et prêtes à
+La couche de service est un **catalogue DuckLake dédié**, lu par l'outil de restitution
+(BI, tableau de bord) directement ou à travers une API. Le pipeline produit des tables
+analytiques normalisées ; un tableau de bord a besoin de tables larges, libellées et prêtes à
 l'affichage. Une étape générique les dérive par des requêtes SQL et les publie
-**atomiquement**.
+**atomiquement** :
+
+- des **tables plates**, dans le schéma de service : le cas par défaut ;
+- au besoin, des **datasets au contrat**, un schéma chacun, que lit une API qui suit ce
+  contrat (voir [Exposer ses résultats](../guides/expose-results.md)).
 
 !!! note "Extra `ducklake`"
     La publication de service requiert DuckLake : voir
@@ -111,6 +115,56 @@ context = ServingContext(
 Le contexte peut aussi être une fonction sans argument : une erreur de génération d'un
 fragment devient alors un échec de publication plutôt qu'une exception.
 
+## Datasets au contrat
+
+Un dataset au contrat est un schéma du catalogue de service à trois tables, écrites par
+`dt-ducklake-manager` :
+
+| Table | Contenu |
+|---|---|
+| `fact_table` | les lignes du dataset, triées et regroupées par la clé primaire |
+| `metadata` | une ligne par colonne : libellé, type SQL, unité, format d'affichage, famille, agrégation par défaut, hiérarchie (`parent_name`), colonne de libellé (`label_for`) |
+| `dataset_metadata` | libellé, description, source, clé primaire, date de mise à jour (`updated_at`) |
+
+Les datasets se déclarent sous `DATASETS`, à côté des tables plates, qui ne changent pas :
+
+```yaml
+serving:
+  DATASETS:
+    scores_by_region:
+      SQL: >-
+        SELECT s.region, r.label_en AS region_label, s.item, s.score
+        FROM $scores s LEFT JOIN $labels r ON r.code = s.region
+      PRIMARY_KEY: [region, item]
+      LABEL: Scores by region
+      DESCRIPTION: Latest score of each item, by region.
+      SOURCE_LABEL: Example pipeline
+      COLUMNS:
+        region: {LABEL: Region}
+        region_label: {LABEL: Region name, LABEL_FOR: region}
+        item: {LABEL: Item, CATEGORICAL: true}
+        score: {LABEL: Score, TYPE: DOUBLE, FORMAT: "0.00", AGGREGATION: AVG}
+```
+
+- `SQL` (gabarit, mêmes variables que les tables) ou `SOURCE` (nom d'une table plate publiée
+  dans la même transaction), l'un ou l'autre ;
+- `COLUMNS` liste **toutes** les colonnes produites : une colonne en trop, en
+  moins ou d'un autre type que `TYPE` fait échouer la publication ;
+- `PARENT` (hiérarchie), `LABEL_FOR` (colonne de libellé d'un code), `UNIT`, `FORMAT`,
+  `FAMILY`, `DESCRIPTION`, `AGGREGATION` (`SUM`, `AVG`, `MIN`, `MAX`, `COUNT`, `MEDIAN`,
+  `MODE`) et `CATEGORICAL` remplissent `metadata`.
+
+`kedro <namespace> config-check` contrôle les déclarations sans rien exécuter : clés connues,
+clé primaire et cibles de `PARENT` ou `LABEL_FOR` parmi les colonnes, hiérarchie sans cycle,
+nom distinct du schéma de service et des tables plates.
+
+**Atomicité.** Les datasets s'écrivent dans la transaction des tables plates, après elles.
+Avant le `COMMIT`, chaque dataset est relu par l'audit de `dt-ducklake-manager` (clé primaire
+unique, métadonnées complètes, un seul libellé par code) : une anomalie annule toute la
+publication. Un lecteur ne voit donc jamais un dataset à moitié publié, et `updated_at`
+n'avance qu'après un succès. L'étape journalise `serving/datasets/<nom>/rows`, `…/seconds` et
+`…/columns`.
+
 ## Métriques et qualité
 
 L'étape journalise, par table, `serving/<table>/rows`, `…/seconds` et `…/files`, puis
@@ -125,6 +179,7 @@ l'appelant décide (`raise_if_failed`) après publication du [rapport de run](ru
 - [Maintenance](maintenance.md)
 - [Fraîcheur](freshness.md)
 - [Rapport de run](run-report.md)
+- [Exposer ses résultats](../guides/expose-results.md)
 - [Ajouter un frontend](../guides/add-frontend.md)
 - [Contrat de plateforme](../platform-contract.md)
 - [Référence : serving](../reference/serving.md)

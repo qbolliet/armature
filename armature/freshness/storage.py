@@ -38,6 +38,10 @@ S3_ENVIRONMENT: Dict[str, str] = {
     "aws_session_token": "AWS_SESSION_TOKEN",
 }
 
+# Bucket des données d'un projet, posé dans les pods au déploiement : l'image ne connaît ni
+# bucket ni point d'accès, la configuration les lit dans l'environnement
+S3_BUCKET_VARIABLE = "S3_BUCKET"
+
 # Chemin d'un document : chemin local ou clé S3
 StoragePath = Union[str, Path]
 

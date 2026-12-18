@@ -226,7 +226,7 @@ class ServingCatalogDataset(AbstractDataset[ServingCatalog, ServingCatalog]):
 
     Args:
         location: Serving catalog (``dbname``, ``catalog_alias``, ``schema``
-            — ``dashboard``, ``demo_dashboard`` in demo —, ``bucket``,
+            of the published tables, ``bucket``,
             ``data_path``).
         sources: Source catalogs attached read-only, by alias
             (``{alias: location mapping}``).
