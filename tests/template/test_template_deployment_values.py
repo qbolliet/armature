@@ -19,6 +19,8 @@ import yaml
 from conftest import ANSWER_SETS, render_project
 
 pytest.importorskip("copier")
+# Réglages d'un projet (`project_settings`) : fournis par l'extra `mlflow`
+pytest.importorskip("kedro_mlflow")
 
 # Deux instances fictives : bucket et point d'accès différents
 INSTANCES = (
