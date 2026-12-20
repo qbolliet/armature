@@ -379,38 +379,60 @@ def _invalidate_command(invalidation: Any) -> click.Command:
 # Commande du bloc d'exposition du fragment plateforme
 def _api_fragment_command(namespace: str, exposure: Any) -> click.Command:
     """Build the ``api-fragment`` command from the exposure declared by the project."""
+    names = [environment for environment, _ in exposure.targets]
 
     @click.command(name="api-fragment")
     @click.option(
-        "--env", "-e", "env", default=exposure.environment, show_default=True,
-        help="Kedro environment whose parameters describe the exposed catalogs.",
+        "--env", "-e", "env", default=None,
+        help=(
+            "Kedro environment whose parameters describe the exposed catalogs "
+            f"(one of {', '.join(names)}); default: "
+            + ("all of them." if len(names) > 1 else f"{names[0]}.")
+        ),
     )
     @click.option("--check", is_flag=True, help="Only report a stale block (exit code 1), write nothing.")
-    def api_fragment(env: str, check: bool) -> None:
+    def api_fragment(env: Optional[str], check: bool) -> None:
         """Write the exposure block of the platform fragment from the parameters.
 
         The block (environments.<env>.api.catalogs of deploy/platform/project.yaml)
-        lies between two marker comments; the rest of the file is kept as is.
+        lies between two marker comments, named after the environment when the
+        project exposes several; the rest of the file is kept as is.
 
         Raises:
-            click.ClickException: If the markers are missing or, with --check,
-                if the block is stale.
+            click.ClickException: If the environment is unknown, the markers are
+                missing or, with --check, if a block is stale.
         """
         from armature.deploy.platform import update_api_block
         from armature.kedro.config import project_path
 
-        with _project_context(env) as (_, context):
-            catalogs = exposure.catalogs(context.config_loader["parameters"])
+        if exposure.environments:
+            # Un bloc nommé par environnement : `--env` en choisit un
+            if env is not None and env not in names:
+                raise click.ClickException(f"Unknown environment {env!r}: expected one of {', '.join(names)}")
+            targets = [(environment, marker) for environment, marker in exposure.targets if env in (None, environment)]
+        else:
+            # Un seul bloc sans nom : `--env` change l'environnement dont les paramètres sont lus
+            targets = [(env or exposure.environment, None)]
         path = project_path() / exposure.fragment
-        try:
-            changed = update_api_block(path, catalogs, check=check)
-        except (FileNotFoundError, ValueError) as error:
-            raise click.ClickException(str(error)) from error
-        if changed and check:
+        stale: List[str] = []
+        for environment, marker in targets:
+            with _project_context(environment) as (_, context):
+                catalogs = exposure.catalogs(context.config_loader["parameters"])
+            try:
+                changed = update_api_block(path, catalogs, check=check, environment=marker)
+            except (FileNotFoundError, ValueError) as error:
+                raise click.ClickException(str(error)) from error
+            if changed and check:
+                stale.append(environment)
+            elif not check:
+                click.echo(f"{'Written' if changed else 'Up to date'} ({environment}): {exposure.fragment.as_posix()}")
+        if stale:
             raise click.ClickException(
-                f"{exposure.fragment.as_posix()}: exposure block stale (run `kedro {namespace} api-fragment`)"
+                f"{exposure.fragment.as_posix()}: exposure block stale for {', '.join(stale)} "
+                f"(run `kedro {namespace} api-fragment`)"
             )
-        click.echo(f"{'Written' if changed else 'Up to date:'} {exposure.fragment.as_posix()}")
+        if check:
+            click.echo(f"Up to date: {exposure.fragment.as_posix()}")
 
     return api_fragment
 

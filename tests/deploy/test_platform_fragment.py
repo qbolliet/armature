@@ -188,3 +188,153 @@ def test_the_exposure_block_needs_its_markers(tmp_path: Path) -> None:
         render_api_block([])
     with pytest.raises(ValueError, match="declared twice"):
         render_api_block([CATALOG, CATALOG])
+
+
+# ──────────────────────────────────────────────────────────────────────
+# Bloc d'exposition de plusieurs environnements
+# ──────────────────────────────────────────────────────────────────────
+
+DEMO_CATALOG = ApiCatalog("demo_example_serving", "demo_example_serving", "example/demo/serving", ("scores",), "example-reader-password")
+
+
+def _two_environment_fragment(tmp_path: Path) -> Path:
+    """project.yaml de deux environnements, chacun avec sa base et ses marqueurs nommés."""
+    project = copy.deepcopy(PROJECT)
+    del project["environments"]["cloud"]["api"]
+    demo = copy.deepcopy(project["environments"]["cloud"])
+    demo["components"]["pipeline"]["release"] = "example-demo"
+    demo["databases"] = [{"name": "demo_example_serving", "owner": "example_writer"}]
+    project["environments"]["demo"] = demo
+    text = yaml.safe_dump(project, sort_keys=False)
+    # Marqueurs de chaque environnement, avant la clé qui suit son bloc (databases / roles)
+    text = text.replace("    databases:\n", f"    {API_BLOCK_BEGIN} cloud\n    {API_BLOCK_END} cloud\n    databases:\n", 1)
+    head, _, tail = text.partition("  demo:\n")
+    tail = tail.replace("    databases:\n", f"    {API_BLOCK_BEGIN} demo\n    {API_BLOCK_END} demo\n    databases:\n", 1)
+    folder = _write(tmp_path, PROJECT)
+    (folder / "project.yaml").write_text(head + "  demo:\n" + tail, encoding="utf-8")
+    return folder / "project.yaml"
+
+
+def test_each_environment_has_its_own_named_block(tmp_path: Path) -> None:
+    path = _two_environment_fragment(tmp_path)
+    # Marqueurs nommés absents du bloc sans nom : le marqueur sans nom ne les reconnaît pas
+    with pytest.raises(ValueError, match="one line '# >>> api-fragment'"):
+        update_api_block(path, [CATALOG])
+    assert update_api_block(path, [CATALOG], environment="cloud") is True
+    assert update_api_block(path, [DEMO_CATALOG], environment="demo") is True
+    assert update_api_block(path, [CATALOG], environment="cloud", check=True) is False
+    assert update_api_block(path, [DEMO_CATALOG], environment="demo", check=True) is False
+    written = yaml.safe_load(path.read_text(encoding="utf-8"))["environments"]
+    assert list(written["cloud"]["api"]["catalogs"]) == ["example_serving"]
+    assert list(written["demo"]["api"]["catalogs"]) == ["demo_example_serving"]
+    assert fragment_errors(path.parent) == []
+    # Un bloc périmé ne touche pas l'autre environnement
+    other = ApiCatalog("demo_example_serving", "demo_example_serving", "example/demo/serving", ("scores", "ranks"), "example-reader-password")
+    assert update_api_block(path, [other], environment="demo", check=True) is True
+    assert update_api_block(path, [CATALOG], environment="cloud", check=True) is False
+
+
+def test_a_catalog_of_another_environment_is_refused(tmp_path: Path) -> None:
+    """La base du catalogue de la recette n'existe pas dans l'environnement de production."""
+    path = _two_environment_fragment(tmp_path)
+    update_api_block(path, [DEMO_CATALOG], environment="cloud")
+    update_api_block(path, [DEMO_CATALOG], environment="demo")
+    errors = fragment_errors(path.parent)
+    assert any("database demo_example_serving not declared in this environment" in message for message in errors)
+    assert any("catalog demo_example_serving exposed twice" in message for message in errors)
+
+
+def test_a_named_marker_is_not_confused_with_another(tmp_path: Path) -> None:
+    path = _two_environment_fragment(tmp_path)
+    with pytest.raises(ValueError, match="one line '# >>> api-fragment prod'"):
+        update_api_block(path, [CATALOG], environment="prod")
+    # « demo » ne reconnaît pas un marqueur dont le nom commence par le sien
+    text = path.read_text(encoding="utf-8").replace(f"{API_BLOCK_BEGIN} demo", f"{API_BLOCK_BEGIN} demo2")
+    text = text.replace(f"{API_BLOCK_END} demo", f"{API_BLOCK_END} demo2")
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ValueError, match="one line '# >>> api-fragment demo'"):
+        update_api_block(path, [DEMO_CATALOG], environment="demo")
+    assert update_api_block(path, [DEMO_CATALOG], environment="demo2") is True
+
+
+def test_the_exposure_declares_its_targets() -> None:
+    from armature.deploy.platform import ApiExposure
+
+    assert ApiExposure(lambda parameters: []).targets == (("cloud", None),)
+    assert ApiExposure(lambda parameters: [], environment="prod").targets == (("prod", None),)
+    assert ApiExposure(lambda parameters: [], environments=("cloud", "demo")).targets == (
+        ("cloud", "cloud"), ("demo", "demo"))
+    assert render_api_block([CATALOG], environment="demo").startswith(f"{API_BLOCK_BEGIN} demo : ")
+    assert render_api_block([CATALOG], environment="demo").endswith(f"{API_BLOCK_END} demo\n")
+
+
+# ──────────────────────────────────────────────────────────────────────
+# Commande `kedro <ns> api-fragment`
+# ──────────────────────────────────────────────────────────────────────
+
+# Paramètres de chaque environnement Kedro : la base de service change avec l'environnement
+_SERVING = {"cloud": "example_serving", "demo": "demo_example_serving"}
+
+
+def _catalogs(parameters: Dict[str, Any]) -> list:
+    name = parameters["serving"]["DBNAME"]
+    return [ApiCatalog(name, name, f"example/{name}/", ("scores",), "example-reader-password")]
+
+
+def _command(project: Path, monkeypatch: pytest.MonkeyPatch, **exposure: Any):
+    """Commande du projet fictif : contextes Kedro simulés, un jeu de paramètres par environnement."""
+    from contextlib import contextmanager
+    from types import SimpleNamespace
+
+    import armature.kedro.cli as cli_module
+    import armature.kedro.config as config_module
+    from armature.deploy.platform import ApiExposure
+
+    @contextmanager
+    def _context(env):
+        env = env or "cloud"
+        yield env, SimpleNamespace(config_loader={"parameters": {"serving": {"DBNAME": _SERVING[env]}}})
+
+    monkeypatch.setattr(cli_module, "_project_context", _context)
+    monkeypatch.setattr(config_module, "project_path", lambda package=None: project)
+    return cli_module.make_cli("demo", api_exposure=ApiExposure(_catalogs, **exposure))
+
+
+def test_the_command_writes_the_block_of_every_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _two_environment_fragment(tmp_path)
+    command = _command(tmp_path, monkeypatch, environments=("cloud", "demo"), fragment=Path("project.yaml"))
+    runner = CliRunner()
+    stale = runner.invoke(command, ["demo", "api-fragment", "--check"])
+    assert stale.exit_code == 1 and "stale for cloud, demo" in stale.output
+    written = runner.invoke(command, ["demo", "api-fragment"])
+    assert written.exit_code == 0, written.output
+    assert "Written (cloud)" in written.output and "Written (demo)" in written.output
+    environments = yaml.safe_load(path.read_text(encoding="utf-8"))["environments"]
+    assert list(environments["cloud"]["api"]["catalogs"]) == ["example_serving"]
+    assert list(environments["demo"]["api"]["catalogs"]) == ["demo_example_serving"]
+    assert fragment_errors(tmp_path) == []
+    again = runner.invoke(command, ["demo", "api-fragment", "--check"])
+    assert again.exit_code == 0 and "Up to date" in again.output
+
+
+def test_the_command_can_target_one_environment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _two_environment_fragment(tmp_path)
+    command = _command(tmp_path, monkeypatch, environments=("cloud", "demo"), fragment=Path("project.yaml"))
+    runner = CliRunner()
+    assert runner.invoke(command, ["demo", "api-fragment", "--env", "demo"]).exit_code == 0
+    environments = yaml.safe_load(path.read_text(encoding="utf-8"))["environments"]
+    assert "api" not in environments["cloud"] and "api" in environments["demo"]
+    unknown = runner.invoke(command, ["demo", "api-fragment", "--env", "prod"])
+    assert unknown.exit_code == 1 and "Unknown environment 'prod'" in unknown.output
+
+
+def test_the_command_keeps_the_single_unnamed_block(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    path = _fragment_with_markers(tmp_path)
+    command = _command(tmp_path, monkeypatch, fragment=Path("project.yaml"))
+    assert CliRunner().invoke(command, ["demo", "api-fragment"]).exit_code == 0
+    cloud = yaml.safe_load(path.read_text(encoding="utf-8"))["environments"]["cloud"]
+    assert list(cloud["api"]["catalogs"]) == ["example_serving"]
+    # `--env` change seulement l'environnement dont les paramètres sont lus
+    assert CliRunner().invoke(command, ["demo", "api-fragment", "--env", "demo"]).exit_code == 0
+    cloud = yaml.safe_load(path.read_text(encoding="utf-8"))["environments"]["cloud"]
+    assert list(cloud["api"]["catalogs"]) == ["demo_example_serving"]

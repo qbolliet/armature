@@ -28,7 +28,10 @@ It needs neither Kedro nor DuckLake: a project runs it in its CI.
 (``environments.<env>.api.catalogs``) between two marker comments, from
 :class:`ApiCatalog` declarations, or checks that it is up to date; a project
 declares them with :class:`ApiExposure`, which adds the command
-``kedro <namespace> api-fragment [--check]``.
+``kedro <namespace> api-fragment [--env <env>] [--check]``. A project that
+exposes the catalogs of several environments (a production and an acceptance
+environment, each with its own database) gives each environment its own pair
+of markers, named after it.
 """
 # Importation des modules
 from __future__ import annotations
@@ -37,7 +40,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
-from typing import Any, Callable, Dict, Iterator, List, Mapping, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Sequence, Tuple, Union
 
 # Fichier de déclaration du projet et dossier de ses fichiers de valeurs
 PROJECT_FILE = "project.yaml"
@@ -68,6 +71,29 @@ _SUBSTITUTED = ("instanceValues", "api")
 # Marqueurs du bloc d'exposition généré dans project.yaml
 API_BLOCK_BEGIN = "# >>> api-fragment"
 API_BLOCK_END = "# <<< api-fragment"
+
+
+# Fonction des marqueurs du bloc d'exposition d'un environnement
+def api_block_markers(environment: Optional[str] = None) -> Tuple[str, str]:
+    """Return the begin and end marker of the exposure block of an environment.
+
+    Args:
+        environment: Environment the block belongs to; ``None`` for the single
+            unnamed block of a project that exposes one environment.
+
+    Returns:
+        ``(begin, end)``: the begin marker (the rendered line goes on with
+        ``" : bloc généré…"``) and the end marker, both without indentation.
+
+    Examples:
+        >>> api_block_markers()
+        ('# >>> api-fragment', '# <<< api-fragment')
+        >>> api_block_markers("demo")
+        ('# >>> api-fragment demo', '# <<< api-fragment demo')
+    """
+    if environment is None:
+        return API_BLOCK_BEGIN, API_BLOCK_END
+    return f"{API_BLOCK_BEGIN} {environment}", f"{API_BLOCK_END} {environment}"
 
 
 # Fonction de lecture du schéma d'une version du contrat
@@ -389,12 +415,14 @@ class ApiCatalog:
 
 
 # Fonction de rendu du bloc d'exposition
-def render_api_block(catalogs: Sequence[ApiCatalog], indent: str = "") -> str:
+def render_api_block(catalogs: Sequence[ApiCatalog], indent: str = "", environment: Optional[str] = None) -> str:
     """Render the ``api`` block of an environment, between its two markers.
 
     Args:
         catalogs: Exposed catalogs, in order.
         indent: Indentation of the block (that of the environment keys).
+        environment: Environment named in the markers; ``None`` for the
+            unnamed markers of a project that exposes a single environment.
 
     Returns:
         The block, markers included, one line per item, ending with a newline.
@@ -427,22 +455,31 @@ def render_api_block(catalogs: Sequence[ApiCatalog], indent: str = "") -> str:
         {"api": {"catalogs": {catalog.name: catalog.declaration() for catalog in catalogs}}},
         sort_keys=False, allow_unicode=True, default_flow_style=False, width=1000,
     )
-    lines = [f"{API_BLOCK_BEGIN} : bloc généré, à ne pas modifier à la main", *body.splitlines(), API_BLOCK_END]
+    begin, end = api_block_markers(environment)
+    lines = [f"{begin} : bloc généré, à ne pas modifier à la main", *body.splitlines(), end]
     return "".join(f"{indent}{line}\n" for line in lines)
 
 
 # Fonction de mise à jour du bloc d'exposition de project.yaml
-def update_api_block(path: Union[str, Path], catalogs: Sequence[ApiCatalog], *, check: bool = False) -> bool:
+def update_api_block(
+    path: Union[str, Path],
+    catalogs: Sequence[ApiCatalog],
+    *,
+    check: bool = False,
+    environment: Optional[str] = None,
+) -> bool:
     """Write the exposure block of ``project.yaml``, or check that it is up to date.
 
-    The block is the text between the line starting with :data:`API_BLOCK_BEGIN`
-    and the line :data:`API_BLOCK_END`; it is rendered at the indentation of
-    the first marker. The rest of the file is kept byte for byte.
+    The block is the text between the begin marker line and the end marker
+    line (:func:`api_block_markers`); it is rendered at the indentation of the
+    begin marker. The rest of the file is kept byte for byte.
 
     Args:
         path: ``project.yaml`` of the fragment.
         catalogs: Exposed catalogs (see :func:`render_api_block`).
         check: Only compare, without writing.
+        environment: Environment whose markers delimit the block; ``None``
+            for the unnamed markers (``# >>> api-fragment``).
 
     Returns:
         ``True`` when the file differs from the rendered block (written,
@@ -455,15 +492,19 @@ def update_api_block(path: Union[str, Path], catalogs: Sequence[ApiCatalog], *, 
     path = Path(path)
     text = path.read_text(encoding="utf-8")
     lines = text.splitlines(keepends=True)
-    begins = [index for index, line in enumerate(lines) if line.strip().startswith(API_BLOCK_BEGIN)]
-    ends = [index for index, line in enumerate(lines) if line.strip() == API_BLOCK_END]
+    begin_marker, end_marker = api_block_markers(environment)
+    # Un marqueur nommé ne se confond pas avec le marqueur sans nom, ni avec celui d'un autre
+    # environnement : la ligne est le marqueur seul, ou suivie de « : » et d'un commentaire
+    begin_line = re.compile(rf"^{re.escape(begin_marker)}(?: :.*)?$")
+    begins = [index for index, line in enumerate(lines) if begin_line.match(line.strip())]
+    ends = [index for index, line in enumerate(lines) if line.strip() == end_marker]
     if len(begins) != 1 or len(ends) != 1 or ends[0] < begins[0]:
         raise ValueError(
-            f"{path}: one line '{API_BLOCK_BEGIN}' followed by one line '{API_BLOCK_END}' is expected"
+            f"{path}: one line '{begin_marker}' followed by one line '{end_marker}' is expected"
         )
     begin, end = begins[0], ends[0]
     indent = lines[begin][: len(lines[begin]) - len(lines[begin].lstrip())]
-    rendered = "".join(lines[:begin]) + render_api_block(catalogs, indent) + "".join(lines[end + 1:])
+    rendered = "".join(lines[:begin]) + render_api_block(catalogs, indent, environment) + "".join(lines[end + 1:])
     if rendered == text:
         return False
     if not check:
@@ -472,25 +513,46 @@ def update_api_block(path: Union[str, Path], catalogs: Sequence[ApiCatalog], *, 
     return True
 
 
-
 # Exposition des catalogues d'un projet, déclarée à `make_cli`
 @dataclass(frozen=True)
 class ApiExposure:
     """What ``kedro <namespace> api-fragment`` writes into the fragment of a project.
 
+    A project that exposes one environment keeps the unnamed markers of
+    ``project.yaml``. A project that exposes several (each with its own
+    database, hence its own catalog) lists them in ``environments``: each one
+    has a block between markers named after it (``# >>> api-fragment demo``),
+    written from the parameters of that environment.
+
     Attributes:
         catalogs: Parameters of the environment → exposed catalogs; the
             project derives them from its serving parameters.
         fragment: ``project.yaml`` of the fragment, relative to the project.
-        environment: Kedro environment whose parameters are read (that of
-            the deployment).
+        environment: Kedro environment whose parameters are read when
+            ``environments`` is empty (that of the deployment).
+        environments: Kedro environments whose catalogs are exposed, one named
+            block each; empty for the single unnamed block of ``environment``.
 
     Examples:
         >>> exposure = ApiExposure(lambda parameters: [])
-        >>> exposure.fragment.as_posix(), exposure.environment
-        ('deploy/platform/project.yaml', 'cloud')
+        >>> exposure.fragment.as_posix(), exposure.environment, exposure.targets
+        ('deploy/platform/project.yaml', 'cloud', (('cloud', None),))
+        >>> ApiExposure(lambda parameters: [], environments=("cloud", "demo")).targets
+        (('cloud', 'cloud'), ('demo', 'demo'))
     """
 
     catalogs: Callable[[Mapping[str, Any]], Sequence[ApiCatalog]]
     fragment: Path = DEFAULT_FRAGMENT / PROJECT_FILE
     environment: str = "cloud"
+    environments: Sequence[str] = ()
+
+    # Propriété : environnements écrits et nom de leurs marqueurs
+    @property
+    def targets(self) -> Tuple[Tuple[str, Optional[str]], ...]:
+        """Return ``(Kedro environment, marker name)`` of every block written.
+
+        The marker name is ``None`` for the single unnamed block.
+        """
+        if not self.environments:
+            return ((self.environment, None),)
+        return tuple((name, name) for name in self.environments)

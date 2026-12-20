@@ -38,6 +38,7 @@ Le bloc est généré à partir des paramètres et ne se modifie pas à la main 
 ```bash
 uv run kedro <namespace> api-fragment           # réécrit le bloc entre ses marqueurs
 uv run kedro <namespace> api-fragment --check   # échoue si le bloc est périmé (CI)
+uv run kedro <namespace> api-fragment --env demo  # un seul environnement (voir plus bas)
 ```
 
 ```yaml
@@ -60,6 +61,31 @@ Seuls les catalogues du projet y figurent, avec les datasets déclarés. L'API l
 secret du rôle `<préfixe>_reader`, tenu par l'opérateur PostgreSQL de la plateforme : jamais
 avec le compte d'écriture du pipeline. Après un nouveau dataset, relancer `api-fragment`, puis
 recopier `deploy/platform/` dans le dépôt plateforme.
+
+### Exposer plusieurs environnements
+
+Un projet dont la recette (ou tout autre environnement) a son propre catalogue de service, dans sa
+propre base, expose chaque catalogue dans l'environnement qui déclare sa base : la plateforme refuse
+un catalogue dont la base n'est pas déclarée dans le même environnement. Le projet liste ses
+environnements dans `ApiExposure(…, environments=("cloud", "demo"))` de `exposure.py`, et donne à
+chacun sa paire de marqueurs, nommée d'après lui :
+
+```yaml
+  environments:
+    cloud:
+      # >>> api-fragment cloud : bloc généré, à ne pas modifier à la main
+      api: …
+      # <<< api-fragment cloud
+    demo:
+      # >>> api-fragment demo : bloc généré, à ne pas modifier à la main
+      api: …
+      # <<< api-fragment demo
+```
+
+La fonction `catalogs` reçoit les paramètres de l'environnement dont elle écrit le bloc : elle
+n'a pas à connaître son nom. `api-fragment` écrit (ou, avec `--check`, contrôle) tous les blocs ;
+`--env demo` n'écrit que celui-là. Sans `environments`, le projet garde la paire de marqueurs sans
+nom et `--env` choisit seulement l'environnement dont les paramètres sont lus.
 
 ### Ajouter un dataset
 
