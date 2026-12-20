@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/qbolliet/armature/compare/v0.4.0...v0.5.0) (2026-12-20)
+
+
+### Features
+
+* **deploy:** expose the catalogs of several environments ([c65c40b](https://github.com/qbolliet/armature/commit/c65c40bf6219274c6ab930463105f00c6b4b4b1a))
+
 ## [0.4.0](https://github.com/qbolliet/armature/compare/v0.3.0...v0.4.0) (2026-12-18)
 
 

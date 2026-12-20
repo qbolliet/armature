@@ -1,6 +1,6 @@
 [project]
 name = "armature"
-version = "0.4.0"
+version = "0.5.0"
 description = "Production skeleton of Kedro pipelines: freshness, MLflow tracking, Argo rendering, a Helm library chart and optional DuckLake storage"
 readme = "README.md"
 license = "MIT"
